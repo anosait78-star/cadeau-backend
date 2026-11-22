@@ -266,6 +266,17 @@ export class TenancyRepository implements TenancyRepositoryPort {
     return rows.map(toInvitationRecord);
   }
 
+  async companyRoleExists(companyId: string, roleId: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await setTenantContext(tx, companyId);
+      const row = await tx.companyRole.findFirst({
+        where: { id: roleId, companyId },
+        select: { id: true },
+      });
+      return row !== null;
+    });
+  }
+
   async listCompanyAvailablePermissionKeys(companyId: string): Promise<string[]> {
     return this.prisma.$transaction(async (tx) => {
       await setTenantContext(tx, companyId);

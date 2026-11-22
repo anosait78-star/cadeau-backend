@@ -13,8 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
+  createRole,
+  deleteRole,
   getPermissionTemplates,
   listMemberPermissions,
+  updateRole,
   type PermissionTemplateView,
 } from "@/features/access/access-api";
 import { useCapabilities } from "@/features/access/use-capabilities";
@@ -25,7 +28,7 @@ import { MemberCard, type MemberPermissionsState } from "@/features/team/member-
 import { permissionLabelFromKey } from "@/features/team/permission-labels";
 import { roleName } from "@/features/team/role-appearance";
 import { RoleCard } from "@/features/team/role-card";
-import { RoleDialog } from "@/features/team/role-dialog";
+import { RoleDialog, type RoleDraft } from "@/features/team/role-dialog";
 import { RolePermissionsDialog } from "@/features/team/role-permissions-dialog";
 import { teamErrorText } from "@/features/team/team-error-text";
 import { TeamSectionSwitcher } from "@/features/team/team-section-switcher";
@@ -69,19 +72,16 @@ function parseSection(value: string | null): Section {
   return value === "members" || value === "vendors" ? value : "roles";
 }
 
-/**
- * Persisting roles is the next phase: until then the dialog is told nothing
- * was saved, and says so. Swap this for the API call when it exists.
- */
-const saveRole = (): Promise<boolean> => Promise.resolve(false);
+/** A company role's id is its key without the `role:` prefix (`PUT/DELETE /access/roles/:id`). */
+const roleIdOf = (key: string): string => key.slice("role:".length);
 
 /**
  * Team (settings): roles and the people who hold them, on one page, split
  * into three sections picked from cards (tabs) under the toolbar.
  *
  * - **Roles** — the permission templates as cards: what each grants, how many
- *   members hold it, and (for `access.manage`) add/edit, which is UI-only until
- *   role persistence lands.
+ *   members hold it, and (for `access.manage`) add, edit and delete of the
+ *   roles the company made itself — the system templates stay read-only.
  * - **Team** — every active member as a card with their *effective*
  *   permissions (`GET /access/members/permissions`), so a custom member shows
  *   exactly what they hold rather than just "Custom".
@@ -122,6 +122,7 @@ export function TeamPage(): ReactNode {
   const [invitationToRevoke, setInvitationToRevoke] = useState<TeamInvitation | null>(null);
   const [roleDialog, setRoleDialog] = useState<RoleDialogState>({ kind: "closed" });
   const [viewingRole, setViewingRole] = useState<PermissionTemplateView | null>(null);
+  const [roleToDelete, setRoleToDelete] = useState<PermissionTemplateView | null>(null);
 
   const loadTemplates = useCallback((): void => {
     setTemplates({ kind: "loading" });
@@ -160,6 +161,38 @@ export function TeamPage(): ReactNode {
     if (canManage) loadInvitations(companyId);
   }, [companyId, canManage, loadTemplates, loadMembers, loadInvitations]);
 
+  // Roles this company made itself: their names for the member/invitation
+  // cards, and the extra choices in the invite dialog.
+  const companyRoles = useMemo(
+    () => (templates.kind === "ready" ? templates.items.filter((role) => role.custom) : []),
+    [templates],
+  );
+  const roleNames = useMemo(
+    () => new Map(companyRoles.map((role) => [role.key, role.name])),
+    [companyRoles],
+  );
+
+  /** Resolves `null` once stored, or the message the dialog should show. */
+  const saveRole = async (draft: RoleDraft): Promise<string | null> => {
+    const input = {
+      name: draft.name,
+      description: draft.description.length > 0 ? draft.description : null,
+      permissionKeys: draft.permissionKeys,
+    };
+    try {
+      if (roleDialog.kind === "edit") {
+        await updateRole(roleIdOf(roleDialog.role.key), input);
+      } else {
+        await createRole(input);
+      }
+    } catch (caught) {
+      return teamErrorText(caught, t);
+    }
+    toast.show(t("team.roles.saved"), { variant: "success" });
+    loadTemplates();
+    return null;
+  };
+
   const memberCountByRole = useMemo(() => {
     const counts = new Map<string, number>();
     if (members.kind === "ready") {
@@ -192,11 +225,11 @@ export function TeamPage(): ReactNode {
     const needle = query.trim().toLocaleLowerCase();
     if (needle.length === 0) return members.items;
     return members.items.filter((member) =>
-      [member.name ?? "", member.email, roleName(member.role, t)].some((text) =>
+      [member.name ?? "", member.email, roleName(member.role, t, roleNames)].some((text) =>
         text.toLocaleLowerCase().includes(needle),
       ),
     );
-  }, [members, query, t]);
+  }, [members, query, t, roleNames]);
 
   const pendingInvitations =
     invitations.kind === "ready"
@@ -251,6 +284,7 @@ export function TeamPage(): ReactNode {
           permissions={permissionsOf(member.id)}
           canManage={canManage}
           onRemove={() => setMemberToRemove(member)}
+          roleNames={roleNames}
         />
       ))}
     </div>
@@ -374,6 +408,7 @@ export function TeamPage(): ReactNode {
                   memberCount={memberCountByRole.get(template.key) ?? 0}
                   canManage={canManage}
                   onEdit={() => setRoleDialog({ kind: "edit", role: template })}
+                  onDelete={() => setRoleToDelete(template)}
                   onViewAll={() => setViewingRole(template)}
                 />
               ))}
@@ -419,6 +454,7 @@ export function TeamPage(): ReactNode {
                       invitation={invitation}
                       canManage={canManage}
                       onRevoke={() => setInvitationToRevoke(invitation)}
+                      roleNames={roleNames}
                     />
                   ))}
                 </div>
@@ -462,6 +498,7 @@ export function TeamPage(): ReactNode {
         companyId={companyId}
         isOwner={isOwner}
         isManager={isManager}
+        companyRoles={companyRoles}
         onCreated={(invitation) => {
           setCreatedInvitation(invitation);
           loadInvitations(companyId);
@@ -501,13 +538,38 @@ export function TeamPage(): ReactNode {
       />
 
       <ConfirmDialog
+        open={roleToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setRoleToDelete(null);
+        }}
+        title={t("team.roles.delete.confirmTitle")}
+        description={t("team.roles.delete.confirmDescription", {
+          role: roleToDelete?.name ?? "",
+        })}
+        confirmLabel={t("team.roles.delete.confirm")}
+        cancelLabel={t("team.roles.delete.cancel")}
+        destructive
+        onConfirm={async () => {
+          if (roleToDelete === null) return;
+          try {
+            await deleteRole(roleIdOf(roleToDelete.key));
+            toast.show(t("team.roles.delete.success"), { variant: "success" });
+            loadTemplates();
+          } catch (caught) {
+            toast.show(teamErrorText(caught, t), { variant: "error" });
+            throw caught;
+          }
+        }}
+      />
+
+      <ConfirmDialog
         open={invitationToRevoke !== null}
         onOpenChange={(open) => {
           if (!open) setInvitationToRevoke(null);
         }}
         title={t("team.invitations.revoke.confirmTitle")}
         description={t("team.invitations.revoke.confirmDescription", {
-          role: invitationToRevoke === null ? "" : roleName(invitationToRevoke.role, t),
+          role: invitationToRevoke === null ? "" : roleName(invitationToRevoke.role, t, roleNames),
         })}
         confirmLabel={t("team.invitations.revoke.confirm")}
         cancelLabel={t("team.invitations.revoke.cancel")}

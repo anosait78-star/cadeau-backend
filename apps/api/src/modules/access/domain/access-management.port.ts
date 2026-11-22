@@ -2,6 +2,7 @@ import type { KeysetPage } from "@cadeau/database";
 import type {
   AdminCompanyView,
   AvailablePermissionView,
+  CompanyRoleInput,
   FeatureCatalogEntry,
   MemberPermissionOverride,
   MemberPermissionsSnapshot,
@@ -38,11 +39,41 @@ export interface AccessManagementRepositoryPort {
   /** The full feature catalog (system reference data). */
   listFeatureCatalog(): Promise<FeatureCatalogEntry[]>;
 
-  /** The permission templates with their granted permission keys. */
-  listPermissionTemplates(): Promise<PermissionTemplateView[]>;
+  /**
+   * The system permission templates plus the company's own roles, each with its
+   * granted permission keys (`custom` tells them apart).
+   */
+  listPermissionTemplates(companyId: string): Promise<PermissionTemplateView[]>;
 
-  /** The template keys that exist (for validating an assignment). */
-  listTemplateKeys(): Promise<string[]>;
+  /** The role keys that exist for the company (system templates + its own roles). */
+  listTemplateKeys(companyId: string): Promise<string[]>;
+
+  /** Create a company role; `name_taken` when the company already has one of that name. */
+  createCompanyRole(input: {
+    readonly companyId: string;
+    readonly actorId: string;
+    readonly role: CompanyRoleInput;
+  }): Promise<{ kind: "created"; role: PermissionTemplateView } | { kind: "name_taken" }>;
+
+  /** Replace a company role's name/description/permissions. */
+  updateCompanyRole(input: {
+    readonly companyId: string;
+    readonly actorId: string;
+    readonly roleId: string;
+    readonly role: CompanyRoleInput;
+  }): Promise<
+    | { kind: "updated"; before: PermissionTemplateView; after: PermissionTemplateView }
+    | { kind: "not_found" }
+    | { kind: "name_taken" }
+  >;
+
+  /** Delete a company role; refused (`in_use`) while any member or pending invitation holds it. */
+  deleteCompanyRole(input: {
+    readonly companyId: string;
+    readonly roleId: string;
+  }): Promise<
+    { kind: "deleted"; role: PermissionTemplateView } | { kind: "not_found" } | { kind: "in_use" }
+  >;
 
   /**
    * The whole permission catalog, each entry flagged with whether the company

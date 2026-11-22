@@ -17,6 +17,7 @@ import {
 import type {
   AvailablePermissionView,
   CapabilitiesView,
+  CompanyRoleInput,
   FeatureView,
   MemberEffectivePermissionsView,
   MemberPermissionOverride,
@@ -90,9 +91,118 @@ export class AccessService {
     }));
   }
 
-  /** The permission templates with their granted permission keys. */
-  listPermissionTemplates(): Promise<PermissionTemplateView[]> {
-    return this.repo.listPermissionTemplates();
+  /** The system templates plus the caller's company's own roles, with their permission keys. */
+  listPermissionTemplates(principal: RequestPrincipal): Promise<PermissionTemplateView[]> {
+    return this.repo.listPermissionTemplates(this.requireTenant(principal));
+  }
+
+  /**
+   * Create a role for the caller's company. The route is `access.manage`-gated;
+   * on top of that every chosen key must be one the company's plan/features
+   * actually make available (ADR-003) — the payload is never trusted as given.
+   */
+  async createRole(
+    principal: RequestPrincipal,
+    input: CompanyRoleInput,
+  ): Promise<PermissionTemplateView> {
+    const companyId = this.requireTenant(principal);
+    const role = await this.normalizeRole(companyId, input);
+    const result = await this.repo.createCompanyRole({
+      companyId,
+      actorId: principal.userId,
+      role,
+    });
+    if (result.kind === "name_taken") {
+      throw AppErrors.conflict("A role with this name already exists.");
+    }
+    await this.recordRoleChange(principal, companyId, result.role.key, null, result.role);
+    return result.role;
+  }
+
+  /** Replace a company role's name, description and permissions. */
+  async updateRole(
+    principal: RequestPrincipal,
+    roleId: string,
+    input: CompanyRoleInput,
+  ): Promise<PermissionTemplateView> {
+    const companyId = this.requireTenant(principal);
+    const role = await this.normalizeRole(companyId, input);
+    const result = await this.repo.updateCompanyRole({
+      companyId,
+      actorId: principal.userId,
+      roleId,
+      role,
+    });
+    if (result.kind === "not_found") throw AppErrors.notFound("Role not found.");
+    if (result.kind === "name_taken") {
+      throw AppErrors.conflict("A role with this name already exists.");
+    }
+    await this.recordRoleChange(
+      principal,
+      companyId,
+      result.after.key,
+      result.before,
+      result.after,
+    );
+    // Everyone holding the role resolves different permissions now.
+    this.cache.invalidateCompany(companyId);
+    return result.after;
+  }
+
+  /** Delete a company role nobody holds. */
+  async deleteRole(principal: RequestPrincipal, roleId: string): Promise<void> {
+    const companyId = this.requireTenant(principal);
+    const result = await this.repo.deleteCompanyRole({ companyId, roleId });
+    if (result.kind === "not_found") throw AppErrors.notFound("Role not found.");
+    if (result.kind === "in_use") {
+      throw AppErrors.conflict(
+        "This role is still assigned to members or pending invitations. Reassign them first.",
+      );
+    }
+    await this.recordRoleChange(principal, companyId, result.role.key, result.role, null);
+  }
+
+  /** Trim the text fields and refuse empty names or permissions the company cannot grant. */
+  private async normalizeRole(
+    companyId: string,
+    input: CompanyRoleInput,
+  ): Promise<CompanyRoleInput> {
+    const name = input.name.trim();
+    if (name.length === 0 || name.length > 80) {
+      throw AppErrors.validation("Role name must be between 1 and 80 characters.");
+    }
+    const permissionKeys = [...new Set(input.permissionKeys)];
+    if (permissionKeys.length === 0) {
+      throw AppErrors.validation("Choose at least one permission for the role.");
+    }
+    const catalog = await this.repo.listAvailablePermissions(companyId);
+    const grantable = new Set(catalog.filter((p) => p.available).map((p) => p.key));
+    const invalid = permissionKeys.filter((key) => !grantable.has(key));
+    if (invalid.length > 0) {
+      throw AppErrors.validation(
+        `These permissions are not available to your company: ${invalid.join(", ")}.`,
+        { invalidPermissionKeys: invalid },
+      );
+    }
+    const description = input.description?.trim() ?? "";
+    return { name, description: description.length > 0 ? description : null, permissionKeys };
+  }
+
+  private async recordRoleChange(
+    principal: RequestPrincipal,
+    companyId: string,
+    roleKey: string,
+    before: PermissionTemplateView | null,
+    after: PermissionTemplateView | null,
+  ): Promise<void> {
+    await this.audit.record({
+      companyId,
+      actorId: principal.userId,
+      action: "access.permissions_changed",
+      entityType: "company_role",
+      entityId: roleKey,
+      changes: { before, after },
+    });
   }
 
   /** Permissions available to the caller's active company right now (custom-role picker). */
@@ -120,7 +230,7 @@ export class AccessService {
       throw AppErrors.validation("Provide a templateKey and/or permissions to assign.");
     }
     if (input.templateKey !== undefined) {
-      const known = await this.repo.listTemplateKeys();
+      const known = await this.repo.listTemplateKeys(companyId);
       if (!known.includes(input.templateKey)) {
         throw AppErrors.validation(`Unknown permission template: ${input.templateKey}.`);
       }

@@ -18,7 +18,6 @@ import {
   listAvailablePermissions,
   type AvailablePermission,
   type CreatedInvitation,
-  type TemplateRole,
 } from "./team-api";
 import { PermissionPicker } from "./permission-picker";
 
@@ -41,11 +40,14 @@ export function InviteMemberDialog({
   companyId,
   isOwner,
   isManager,
+  companyRoles,
   onCreated,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly companyId: string;
+  /** Roles this company defined itself (`role:<id>` key + name), offered next to the system roles. */
+  readonly companyRoles: readonly { readonly key: string; readonly name: string }[];
   /** Whether the caller may pick "Owner" as the invited role (UX only — the server enforces this). */
   readonly isOwner: boolean;
   /** Whether the caller may pick "Manager" as the invited role (UX only — the server enforces this). */
@@ -55,7 +57,7 @@ export function InviteMemberDialog({
   const { t } = useI18n();
   const [step, setStep] = useState<Step>(1);
   const [roleType, setRoleType] = useState<RoleType>("predefined");
-  const [predefinedRole, setPredefinedRole] = useState<TemplateRole>("store_manager");
+  const [predefinedRole, setPredefinedRole] = useState<string>("store_manager");
   const [grantAccessManage, setGrantAccessManage] = useState(false);
   const [availablePermissions, setAvailablePermissions] = useState<AvailablePermission[]>([]);
   const [permissionsState, setPermissionsState] = useState<"idle" | "loading" | "ready" | "error">(
@@ -102,11 +104,14 @@ export function InviteMemberDialog({
     return modules.size;
   }, [grantable, selected]);
 
-  const predefinedRoleOptions = TEMPLATE_ROLES.filter((role) => {
-    if (role === "owner") return isOwner;
-    if (role === MANAGER_ROLE) return isOwner || isManager;
-    return true;
-  });
+  const predefinedRoleOptions = [
+    ...TEMPLATE_ROLES.filter((role) => {
+      if (role === "owner") return isOwner;
+      if (role === MANAGER_ROLE) return isOwner || isManager;
+      return true;
+    }).map((role) => ({ value: role as string, label: t(`team.invite.role.${role}`) })),
+    ...companyRoles.map((role) => ({ value: role.key, label: role.name })),
+  ];
 
   const toggle = (key: string): void => {
     setSelected((prev) => {
@@ -199,11 +204,8 @@ export function InviteMemberDialog({
                     id="invite-role"
                     ariaLabel={t("team.invite.field.predefinedRole")}
                     value={predefinedRole}
-                    onChange={(value) => setPredefinedRole(value as TemplateRole)}
-                    options={predefinedRoleOptions.map((role) => ({
-                      value: role,
-                      label: t(`team.invite.role.${role}`),
-                    }))}
+                    onChange={setPredefinedRole}
+                    options={predefinedRoleOptions}
                   />
                 </FormField>
                 {predefinedRole === MANAGER_ROLE ? (

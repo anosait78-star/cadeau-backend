@@ -19,6 +19,7 @@ import type {
 import type {
   AdminCompanyView,
   AvailablePermissionView,
+  CompanyRoleInput,
   FeatureCatalogEntry,
   MemberPermissionOverride,
   MemberPermissionsSnapshot,
@@ -26,6 +27,7 @@ import type {
   PermissionTemplateView,
 } from "../domain/access.types";
 import { resolveCapabilities } from "../../../shared/access/capabilities";
+import { companyRoleKey } from "../../../shared/access/company-role-key";
 import { ACCESS_MODULE_PRISMA_CLIENT } from "./prisma-client.provider";
 
 /**
@@ -52,7 +54,7 @@ export class AccessManagementRepository implements AccessManagementRepositoryPor
     }));
   }
 
-  async listPermissionTemplates(): Promise<PermissionTemplateView[]> {
+  async listPermissionTemplates(companyId: string): Promise<PermissionTemplateView[]> {
     const rows = await this.prisma.permissionTemplate.findMany({
       orderBy: { key: "asc" },
       select: {
@@ -62,17 +64,121 @@ export class AccessManagementRepository implements AccessManagementRepositoryPor
         permissions: { select: { permissionKey: true }, orderBy: { permissionKey: "asc" } },
       },
     });
-    return rows.map((r) => ({
+    const system: PermissionTemplateView[] = rows.map((r) => ({
       key: r.key,
       name: r.name,
       description: r.description,
       permissions: r.permissions.map((p) => p.permissionKey),
+      custom: false,
     }));
+    const own = await this.prisma.$transaction(async (tx) => {
+      await setTenantContext(tx, companyId);
+      return tx.companyRole.findMany({
+        where: { companyId },
+        orderBy: { createdAt: "asc" },
+        select: companyRoleSelect,
+      });
+    });
+    return [...system, ...own.map(toCompanyRoleView)];
   }
 
-  async listTemplateKeys(): Promise<string[]> {
+  async listTemplateKeys(companyId: string): Promise<string[]> {
     const rows = await this.prisma.permissionTemplate.findMany({ select: { key: true } });
-    return rows.map((r) => r.key);
+    const own = await this.prisma.$transaction(async (tx) => {
+      await setTenantContext(tx, companyId);
+      return tx.companyRole.findMany({ where: { companyId }, select: { id: true } });
+    });
+    return [...rows.map((r) => r.key), ...own.map((r) => companyRoleKey(r.id))];
+  }
+
+  async createCompanyRole(input: {
+    readonly companyId: string;
+    readonly actorId: string;
+    readonly role: CompanyRoleInput;
+  }): Promise<{ kind: "created"; role: PermissionTemplateView } | { kind: "name_taken" }> {
+    return this.prisma.$transaction(async (tx) => {
+      await setTenantContext(tx, input.companyId);
+      const clash = await tx.companyRole.findFirst({
+        where: { companyId: input.companyId, name: input.role.name },
+        select: { id: true },
+      });
+      if (clash !== null) return { kind: "name_taken" } as const;
+      const row = await tx.companyRole.create({
+        data: {
+          companyId: input.companyId,
+          name: input.role.name,
+          description: input.role.description,
+          permissionKeys: [...input.role.permissionKeys],
+          createdBy: input.actorId,
+          updatedBy: input.actorId,
+        },
+        select: companyRoleSelect,
+      });
+      return { kind: "created", role: toCompanyRoleView(row) } as const;
+    });
+  }
+
+  async updateCompanyRole(input: {
+    readonly companyId: string;
+    readonly actorId: string;
+    readonly roleId: string;
+    readonly role: CompanyRoleInput;
+  }): Promise<
+    | { kind: "updated"; before: PermissionTemplateView; after: PermissionTemplateView }
+    | { kind: "not_found" }
+    | { kind: "name_taken" }
+  > {
+    return this.prisma.$transaction(async (tx) => {
+      await setTenantContext(tx, input.companyId);
+      const existing = await tx.companyRole.findFirst({
+        where: { id: input.roleId, companyId: input.companyId },
+        select: companyRoleSelect,
+      });
+      if (existing === null) return { kind: "not_found" } as const;
+      const clash = await tx.companyRole.findFirst({
+        where: { companyId: input.companyId, name: input.role.name, id: { not: input.roleId } },
+        select: { id: true },
+      });
+      if (clash !== null) return { kind: "name_taken" } as const;
+      const before = toCompanyRoleView(existing);
+      const row = await tx.companyRole.update({
+        where: { id: input.roleId },
+        data: {
+          name: input.role.name,
+          description: input.role.description,
+          permissionKeys: [...input.role.permissionKeys],
+          updatedBy: input.actorId,
+        },
+        select: companyRoleSelect,
+      });
+      return { kind: "updated", before, after: toCompanyRoleView(row) } as const;
+    });
+  }
+
+  async deleteCompanyRole(input: {
+    readonly companyId: string;
+    readonly roleId: string;
+  }): Promise<
+    { kind: "deleted"; role: PermissionTemplateView } | { kind: "not_found" } | { kind: "in_use" }
+  > {
+    return this.prisma.$transaction(async (tx) => {
+      await setTenantContext(tx, input.companyId);
+      const existing = await tx.companyRole.findFirst({
+        where: { id: input.roleId, companyId: input.companyId },
+        select: companyRoleSelect,
+      });
+      if (existing === null) return { kind: "not_found" } as const;
+      const key = companyRoleKey(input.roleId);
+      const members = await tx.companyMember.count({
+        where: { companyId: input.companyId, role: key },
+      });
+      const invitations = await tx.invitation.count({
+        where: { companyId: input.companyId, role: key, status: "pending" },
+      });
+      if (members > 0 || invitations > 0) return { kind: "in_use" } as const;
+      await tx.companyRole.delete({ where: { id: input.roleId } });
+      return { kind: "deleted", role: toCompanyRoleView(existing) } as const;
+    });
   }
 
   async listAvailablePermissions(companyId: string): Promise<AvailablePermissionView[]> {
@@ -346,6 +452,29 @@ export class AccessManagementRepository implements AccessManagementRepositoryPor
       }
     });
   }
+}
+
+const companyRoleSelect = {
+  id: true,
+  name: true,
+  description: true,
+  permissionKeys: true,
+} as const;
+
+/** A `company_roles` row as the template view the Team page and invitations share. */
+function toCompanyRoleView(row: {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly permissionKeys: readonly string[];
+}): PermissionTemplateView {
+  return {
+    key: companyRoleKey(row.id),
+    name: row.name,
+    description: row.description,
+    permissions: [...row.permissionKeys].sort(),
+    custom: true,
+  };
 }
 
 /** Decode the companies list cursor, or throw the domain error on garbage. */

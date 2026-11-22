@@ -53,9 +53,18 @@ export function roleText(color: string): string {
   return `color-mix(in srgb, ${color} 70%, var(--foreground))`;
 }
 
-/** A role's display name, including `custom` (which has no template). */
-export function roleName(role: string, t: Translate): string {
+/**
+ * A role's display name, including `custom` (which has no template) and a
+ * company-defined role (`role:<id>`), whose name comes from `companyRoleNames`
+ * (key → name) — the generic "Custom" label stands in until that list loads.
+ */
+export function roleName(
+  role: string,
+  t: Translate,
+  companyRoleNames?: ReadonlyMap<string, string>,
+): string {
   if (role === CUSTOM_ROLE) return t("team.role.custom");
+  if (role.startsWith("role:")) return companyRoleNames?.get(role) ?? t("team.role.custom");
   return templateLabel({ key: role, name: role, description: null }, t).name;
 }
 

@@ -39,10 +39,48 @@ describe("AccessController", () => {
     const service = {
       listPermissionTemplates: vi
         .fn()
-        .mockResolvedValue([{ key: "owner", name: "Owner", description: null, permissions: [] }]),
+        .mockResolvedValue([
+          { key: "owner", name: "Owner", description: null, permissions: [], custom: false },
+        ]),
     } as unknown as AccessService;
-    const dto = await new AccessController(service).listPermissionTemplates();
+    const dto = await new AccessController(service).listPermissionTemplates(PRINCIPAL);
     expect(dto.data[0]?.key).toBe("owner");
+    expect(dto.data[0]?.custom).toBe(false);
+  });
+
+  it("forwards role create/update/delete to the service under access.manage", async () => {
+    const view = {
+      key: "role:r1",
+      name: "Night shift",
+      description: null,
+      permissions: ["orders.read"],
+      custom: true,
+    };
+    const createRole = vi.fn().mockResolvedValue(view);
+    const updateRole = vi.fn().mockResolvedValue(view);
+    const deleteRole = vi.fn().mockResolvedValue(undefined);
+    const controller = new AccessController({
+      createRole,
+      updateRole,
+      deleteRole,
+    } as unknown as AccessService);
+    const body = { name: "Night shift", permissionKeys: ["orders.read"] };
+
+    expect((await controller.createRole(PRINCIPAL, body)).key).toBe("role:r1");
+    expect(createRole).toHaveBeenCalledWith(PRINCIPAL, {
+      name: "Night shift",
+      description: null,
+      permissionKeys: ["orders.read"],
+    });
+    expect((await controller.updateRole(PRINCIPAL, "r1", body)).custom).toBe(true);
+    await controller.deleteRole(PRINCIPAL, "r1");
+    expect(deleteRole).toHaveBeenCalledWith(PRINCIPAL, "r1");
+
+    for (const handler of ["createRole", "updateRole", "deleteRole"] as const) {
+      expect(
+        Reflect.getMetadata(REQUIRE_CAPABILITY_KEY, AccessController.prototype[handler]),
+      ).toEqual({ permission: "access.manage" });
+    }
   });
 
   it("maps available permissions to the envelope", async () => {

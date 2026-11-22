@@ -15,12 +15,19 @@ export class PermissionTemplateDto {
   @ApiProperty({ type: [String], example: ["orders.read", "orders.manage"] })
   permissions!: string[];
 
+  @ApiProperty({
+    example: false,
+    description: "True for a role the company defined itself (editable and deletable).",
+  })
+  custom!: boolean;
+
   static from(view: PermissionTemplateView): PermissionTemplateDto {
     const dto = new PermissionTemplateDto();
     dto.key = view.key;
     dto.name = view.name;
     dto.description = view.description;
     dto.permissions = [...view.permissions];
+    dto.custom = view.custom;
     return dto;
   }
 }

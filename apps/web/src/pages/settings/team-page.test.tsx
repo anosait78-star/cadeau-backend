@@ -43,6 +43,7 @@ const TEMPLATES = [
     name: "Owner",
     description: "Full access to everything in the company.",
     permissions: ["orders.read", "orders.manage", "orders.vendor_groups.override"],
+    custom: false,
   },
   {
     key: "store_manager",
@@ -56,6 +57,7 @@ const TEMPLATES = [
       "products.read",
       "products.manage",
     ],
+    custom: false,
   },
 ];
 
@@ -94,11 +96,28 @@ const MEMBERS = [
   },
 ];
 
+const CUSTOM_ID = "11111111-1111-4111-8111-111111111111";
+const CUSTOM_TEMPLATE = {
+  key: `role:${CUSTOM_ID}`,
+  name: "Night shift",
+  description: "After-hours orders",
+  permissions: ["orders.read"],
+  custom: true,
+};
+
 let fetchMock: ReturnType<typeof vi.fn>;
 let memberPermissionsStatus = 200;
+/** What the roles/templates and members endpoints return — reset for every test. */
+let templates: unknown[] = [];
+let members: unknown[] = [];
+/** The status `POST/PUT /access/roles` answers with. */
+let roleWriteStatus = 201;
 
 beforeEach(() => {
   memberPermissionsStatus = 200;
+  templates = TEMPLATES;
+  members = MEMBERS;
+  roleWriteStatus = 201;
   localStorage.clear();
   localStorage.setItem("cadeau.locale", "en");
   window.matchMedia = ((query: string) => ({
@@ -111,10 +130,24 @@ beforeEach(() => {
     removeListener: () => {},
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
-  fetchMock = vi.fn((input: string | URL) => {
+  fetchMock = vi.fn((input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/access/permission-templates")) {
-      return Promise.resolve(json(200, { data: TEMPLATES }));
+      return Promise.resolve(json(200, { data: templates }));
+    }
+    if (url.includes("/access/roles")) {
+      if (init?.method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
+      return Promise.resolve(
+        roleWriteStatus < 300
+          ? json(roleWriteStatus, CUSTOM_TEMPLATE)
+          : json(roleWriteStatus, {
+              error: {
+                code: "CONFLICT",
+                statusCode: roleWriteStatus,
+                message: "A role with this name already exists.",
+              },
+            }),
+      );
     }
     if (url.includes("/access/members/permissions")) {
       return memberPermissionsStatus === 200
@@ -137,7 +170,7 @@ beforeEach(() => {
         }),
       );
     }
-    if (url.includes("/companies/c1/members")) return Promise.resolve(json(200, { data: MEMBERS }));
+    if (url.includes("/companies/c1/members")) return Promise.resolve(json(200, { data: members }));
     if (url.includes("/companies/c1/invitations")) {
       return Promise.resolve(
         json(200, {
@@ -262,21 +295,115 @@ describe("TeamPage", () => {
     expect(screen.queryByTestId("role-card-store_manager")).not.toBeInTheDocument();
   });
 
-  it("does not pretend to save a role, and sends nothing", async () => {
+  /** Every non-GET call the page made, as `[method, url, parsed body]`. */
+  function writes(): [string, string, unknown][] {
+    return fetchMock.mock.calls
+      .map(([url, init]) => [String(url), init as RequestInit | undefined] as const)
+      .filter(([, init]) => (init?.method ?? "GET") !== "GET")
+      .map(([url, init]) => [
+        init?.method ?? "GET",
+        url,
+        typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined,
+      ]);
+  }
+
+  async function fillNewRole(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await screen.findByTestId("role-card-owner");
+    await user.click(screen.getByRole("button", { name: "Add new role" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Role name"), name);
+    await user.click(await within(dialog).findByText("Select all in this section"));
+    return dialog;
+  }
+
+  it("saves a new role through the API with the chosen permissions, then reloads the roles", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await fillNewRole(user, "Packer");
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(writes()).toEqual([
+      [
+        "POST",
+        expect.stringContaining("/access/roles"),
+        { name: "Packer", description: null, permissionKeys: ["orders.read"] },
+      ],
+    ]);
+    const templateReads = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes("/access/permission-templates"),
+    );
+    expect(templateReads.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps the dialog open and shows the server's reason when saving fails", async () => {
+    roleWriteStatus = 409;
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await fillNewRole(user, "Packer");
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+
+    expect(
+      await within(dialog).findByText("A role with this name already exists."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Role name")).toHaveValue("Packer");
+  });
+
+  it("does not offer a role with no permissions for saving", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByTestId("role-card-owner");
     await user.click(screen.getByRole("button", { name: "Add new role" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Role name"), "Packer");
-    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+    expect(within(dialog).getByRole("button", { name: "Save role" })).toBeDisabled();
+  });
+
+  it("lets only a company-defined role be edited or deleted, and deletes it through the API", async () => {
+    templates = [...TEMPLATES, CUSTOM_TEMPLATE];
+    const user = userEvent.setup();
+    renderPage();
+    const custom = await screen.findByTestId(`role-card-${CUSTOM_TEMPLATE.key}`);
+    expect(within(custom).getByRole("button", { name: "Edit role" })).toBeInTheDocument();
+    // System templates are read-only.
     expect(
-      await within(dialog).findByText("Saving roles will be available in the next phase."),
-    ).toBeInTheDocument();
-    const writes = fetchMock.mock.calls.filter(
-      ([, init]) => ((init as RequestInit | undefined)?.method ?? "GET") !== "GET",
+      within(screen.getByTestId("role-card-owner")).queryByRole("button", { name: "Edit role" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(custom).getByRole("button", { name: "Actions for Night shift" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete role" }));
+    const confirm = await screen.findByRole("dialog", { name: "Delete this role?" });
+    await user.click(within(confirm).getByRole("button", { name: "Delete role" }));
+
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        ["DELETE", expect.stringContaining(`/access/roles/${CUSTOM_ID}`), undefined],
+      ]),
     );
-    expect(writes).toHaveLength(0);
+  });
+
+  it("offers a company-defined role in the invite dialog and shows its name on members", async () => {
+    templates = [...TEMPLATES, CUSTOM_TEMPLATE];
+    members = [
+      ...MEMBERS,
+      {
+        id: "m5",
+        name: "Nour",
+        email: "nour@example.com",
+        role: CUSTOM_TEMPLATE.key,
+        status: "active",
+        joinedAt: "2026-01-05T00:00:00.000Z",
+      },
+    ];
+    const user = userEvent.setup();
+    renderPage(undefined, MEMBERS_SECTION);
+    const card = await screen.findByTestId("member-card-m5");
+    await waitFor(() => expect(within(card).getByText("Night shift")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Invite member" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: "Night shift" })).toBeInTheDocument();
   });
 
   it("shows invitations and the manage buttons only with access.manage", async () => {

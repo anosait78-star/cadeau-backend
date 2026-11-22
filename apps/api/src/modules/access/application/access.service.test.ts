@@ -132,6 +132,120 @@ describe("AccessService.listMemberPermissions", () => {
   });
 });
 
+describe("AccessService — company roles", () => {
+  const catalog = [
+    { key: "orders.read", description: null, featureKey: "orders", available: true },
+    { key: "orders.manage", description: null, featureKey: "orders", available: true },
+    { key: "finance.read", description: null, featureKey: "finance", available: false },
+  ];
+  const view = {
+    key: "role:r1",
+    name: "Night shift",
+    description: null,
+    permissions: ["orders.read"],
+    custom: true,
+  };
+  const input = { name: "  Night shift ", description: " ", permissionKeys: ["orders.read"] };
+
+  it("creates a role with trimmed text, audits it, and rejects a name already in use", async () => {
+    const create = vi.fn().mockResolvedValue({ kind: "created", role: view });
+    const { service, audit } = build({
+      repo: {
+        listAvailablePermissions: vi.fn().mockResolvedValue(catalog),
+        createCompanyRole: create,
+      },
+    });
+    expect(await service.createRole(PRINCIPAL, input)).toEqual(view);
+    expect(create).toHaveBeenCalledWith({
+      companyId: "c1",
+      actorId: "u1",
+      role: { name: "Night shift", description: null, permissionKeys: ["orders.read"] },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: "company_role", entityId: "role:r1" }),
+    );
+
+    const taken = build({
+      repo: {
+        listAvailablePermissions: vi.fn().mockResolvedValue(catalog),
+        createCompanyRole: vi.fn().mockResolvedValue({ kind: "name_taken" }),
+      },
+    });
+    await expect(taken.service.createRole(PRINCIPAL, input)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("rejects an empty name, no permissions, or a permission the plan does not allow", async () => {
+    const { service } = build({
+      repo: { listAvailablePermissions: vi.fn().mockResolvedValue(catalog) },
+    });
+    await expect(service.createRole(PRINCIPAL, { ...input, name: "   " })).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(
+      service.createRole(PRINCIPAL, { ...input, permissionKeys: [] }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.createRole(PRINCIPAL, { ...input, permissionKeys: ["finance.read"] }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.createRole(PRINCIPAL, { ...input, permissionKeys: ["nope.read"] }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("403s with no active company", async () => {
+    const { service } = build({});
+    await expect(
+      service.createRole({ ...PRINCIPAL, companyId: null }, input),
+    ).rejects.toBeInstanceOf(AppException);
+  });
+
+  it("updates a role and invalidates the whole company's capability cache", async () => {
+    const update = vi.fn().mockResolvedValue({ kind: "updated", before: view, after: view });
+    const { service, cache } = build({
+      repo: {
+        listAvailablePermissions: vi.fn().mockResolvedValue(catalog),
+        updateCompanyRole: update,
+      },
+    });
+    const invalidate = vi.spyOn(cache, "invalidateCompany");
+    expect(await service.updateRole(PRINCIPAL, "r1", input)).toEqual(view);
+    expect(invalidate).toHaveBeenCalledWith("c1");
+  });
+
+  it("maps update/delete outcomes: 404 not found, 409 name taken or still in use", async () => {
+    const mk = (updateKind: string, deleteKind: string) =>
+      build({
+        repo: {
+          listAvailablePermissions: vi.fn().mockResolvedValue(catalog),
+          updateCompanyRole: vi.fn().mockResolvedValue({ kind: updateKind }),
+          deleteCompanyRole: vi.fn().mockResolvedValue({ kind: deleteKind }),
+        },
+      }).service;
+    await expect(
+      mk("not_found", "not_found").updateRole(PRINCIPAL, "r1", input),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(mk("name_taken", "x").updateRole(PRINCIPAL, "r1", input)).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(mk("x", "not_found").deleteRole(PRINCIPAL, "r1")).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(mk("x", "in_use").deleteRole(PRINCIPAL, "r1")).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it("deletes an unused role and audits the removal", async () => {
+    const { service, audit } = build({
+      repo: { deleteCompanyRole: vi.fn().mockResolvedValue({ kind: "deleted", role: view }) },
+    });
+    await service.deleteRole(PRINCIPAL, "r1");
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: "company_role", entityId: "role:r1" }),
+    );
+  });
+});
+
 describe("AccessService.assignMemberPermissions", () => {
   const result: AssignMemberPermissionsResult = {
     before: { role: "member", overrides: [] },

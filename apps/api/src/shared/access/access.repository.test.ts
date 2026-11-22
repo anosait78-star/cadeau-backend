@@ -75,6 +75,39 @@ describe("AccessRepository.loadAccessData", () => {
     ]);
   });
 
+  it("reads a company-defined role's permissions from company_roles, not from the templates", async () => {
+    const ROLE_ID = "11111111-1111-4111-8111-111111111111";
+    const findFirst = vi.fn(() =>
+      Promise.resolve({ permissionKeys: ["orders.read", "orders.manage"] }),
+    );
+    const templateLookup = vi.fn(() => Promise.resolve(null));
+    const tx = {
+      $queryRaw: vi.fn(() => Promise.resolve([])),
+      subscription: { findUnique: () => Promise.resolve(null) },
+      feature: { findMany: () => Promise.resolve([]) },
+      companyFeatureFlag: { findMany: () => Promise.resolve([]) },
+      addOn: { findMany: () => Promise.resolve([]) },
+      companyMember: { findFirst: () => Promise.resolve({ id: "m1", role: `role:${ROLE_ID}` }) },
+      permissionTemplate: { findUnique: templateLookup },
+      companyRole: { findFirst },
+      memberPermission: { findMany: () => Promise.resolve([]) },
+      featurePermission: { findMany: () => Promise.resolve([]) },
+    };
+    const db = {
+      $transaction: <T>(fn: (t: unknown) => Promise<T>): Promise<T> => fn(tx),
+    } as unknown as PrismaClient;
+
+    const data = await new AccessRepository(db).loadAccessData(USER, COMPANY);
+
+    expect(data.role).toBe(`role:${ROLE_ID}`);
+    expect(data.rolePermissionKeys).toEqual(["orders.read", "orders.manage"]);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: ROLE_ID, companyId: COMPANY },
+      select: { permissionKeys: true },
+    });
+    expect(templateLookup).not.toHaveBeenCalled();
+  });
+
   it("returns empty role facts when the caller is not an active member", async () => {
     const repo = new AccessRepository(makeDb({ member: null }));
     const data = await repo.loadAccessData(USER, COMPANY);

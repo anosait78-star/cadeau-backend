@@ -7,6 +7,7 @@ import type {
 } from "./access-repository.port";
 import type { AccessData } from "./capabilities";
 import { ACCESS_PRISMA_CLIENT } from "./access-prisma-client.provider";
+import { companyRoleKey, parseCompanyRoleKey } from "./company-role-key";
 
 /**
  * Prisma-backed access reads. Tenant facts (subscription, flags, add-ons,
@@ -47,11 +48,20 @@ export class AccessRepository implements AccessRepositoryPort {
       let rolePermissionKeys: string[] = [];
       let memberPermissions: { permissionKey: string; granted: boolean }[] = [];
       if (member !== null) {
-        const template = await tx.permissionTemplate.findUnique({
-          where: { key: member.role },
-          select: { permissions: { select: { permissionKey: true } } },
-        });
-        rolePermissionKeys = (template?.permissions ?? []).map((p) => p.permissionKey);
+        const companyRoleId = parseCompanyRoleKey(member.role);
+        if (companyRoleId !== null) {
+          const companyRole = await tx.companyRole.findFirst({
+            where: { id: companyRoleId, companyId },
+            select: { permissionKeys: true },
+          });
+          rolePermissionKeys = companyRole?.permissionKeys ?? [];
+        } else {
+          const template = await tx.permissionTemplate.findUnique({
+            where: { key: member.role },
+            select: { permissions: { select: { permissionKey: true } } },
+          });
+          rolePermissionKeys = (template?.permissions ?? []).map((p) => p.permissionKey);
+        }
         memberPermissions = await tx.memberPermission.findMany({
           where: { companyId, memberId: member.id },
           select: { permissionKey: true, granted: true },
@@ -112,6 +122,18 @@ export class AccessRepository implements AccessRepositoryPort {
       const templateKeys = new Map(
         templates.map((t) => [t.key, t.permissions.map((p) => p.permissionKey)]),
       );
+      const companyRoleIds = roles
+        .map((role) => parseCompanyRoleKey(role))
+        .filter((id): id is string => id !== null);
+      if (companyRoleIds.length > 0) {
+        const companyRoles = await tx.companyRole.findMany({
+          where: { companyId, id: { in: companyRoleIds } },
+          select: { id: true, permissionKeys: true },
+        });
+        for (const role of companyRoles) {
+          templateKeys.set(companyRoleKey(role.id), role.permissionKeys);
+        }
+      }
 
       const overrides = await tx.memberPermission.findMany({
         where: { companyId, memberId: { in: members.map((m) => m.id) } },

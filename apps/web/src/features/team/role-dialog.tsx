@@ -23,11 +23,10 @@ export interface RoleDraft {
  * Add or edit a role: a name, a description, and its permissions through the
  * same picker the custom-invite flow uses.
  *
- * Persisting roles is not built yet, so the dialog does not decide what saving
- * means: it hands the draft to `onSave`, which resolves `true` once the role is
- * stored (and the dialog closes) or `false` when it was not — for now always,
- * and the dialog then says plainly that saving arrives in the next phase rather
- * than pretending it worked. Wiring the API later is a change to `onSave` only.
+ * The dialog does not decide what saving means: it hands the draft to `onSave`,
+ * which resolves `null` once the role is stored (the dialog closes) or the
+ * message to show when it was not (the dialog stays open with the draft intact,
+ * so nothing the user picked is lost).
  */
 export function RoleDialog({
   open,
@@ -39,7 +38,8 @@ export function RoleDialog({
   readonly onOpenChange: (open: boolean) => void;
   /** The role being edited, or `null` to add a new one. */
   readonly role: PermissionTemplateView | null;
-  readonly onSave: (draft: RoleDraft) => Promise<boolean>;
+  /** Resolves `null` when stored, or the message to show when it was not. */
+  readonly onSave: (draft: RoleDraft) => Promise<string | null>;
 }): ReactNode {
   const { t } = useI18n();
   const [name, setName] = useState("");
@@ -48,7 +48,7 @@ export function RoleDialog({
   const [permissions, setPermissions] = useState<AvailablePermission[] | "loading" | "error">(
     "loading",
   );
-  const [notSaved, setNotSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   // Reset the form from the role every time the dialog opens.
@@ -58,7 +58,7 @@ export function RoleDialog({
     setName(label?.name ?? "");
     setDescription(label?.description ?? "");
     setSelected(new Set(role?.permissions ?? []));
-    setNotSaved(false);
+    setSaveError(null);
     // `t` is left out on purpose: switching language must not wipe the form.
   }, [open, role]);
 
@@ -100,15 +100,15 @@ export function RoleDialog({
 
   const save = async (): Promise<void> => {
     setPending(true);
-    setNotSaved(false);
+    setSaveError(null);
     try {
-      const saved = await onSave({
+      const failure = await onSave({
         name: name.trim(),
         description: description.trim(),
         permissionKeys: [...selected],
       });
-      if (saved) onOpenChange(false);
-      else setNotSaved(true);
+      if (failure === null) onOpenChange(false);
+      else setSaveError(failure);
     } finally {
       setPending(false);
     }
@@ -160,13 +160,13 @@ export function RoleDialog({
       </div>
 
       <div className="flex shrink-0 flex-col gap-3 border-t border-border px-6 py-4">
-        {notSaved ? (
+        {saveError !== null ? (
           <p
-            role="status"
-            className="flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground"
+            role="alert"
+            className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
-            <Info className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            {t("team.roleDialog.comingSoon")}
+            <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {saveError}
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
@@ -182,7 +182,7 @@ export function RoleDialog({
           <Button
             type="button"
             size="sm"
-            disabled={pending || name.trim().length === 0}
+            disabled={pending || name.trim().length === 0 || selected.size === 0}
             onClick={() => void save()}
           >
             {t("team.roleDialog.save")}

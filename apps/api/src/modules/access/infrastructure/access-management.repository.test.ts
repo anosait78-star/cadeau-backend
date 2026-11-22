@@ -89,6 +89,34 @@ class FakePrisma {
       return Promise.resolve(data);
     },
   };
+  companyRoles: Row[] = [];
+  invitationRows: Row[] = [];
+
+  companyRole = {
+    findMany: ({ where }: { where: Row }) =>
+      Promise.resolve(this.companyRoles.filter((r) => matches(r, where))),
+    findFirst: ({ where }: { where: Row }) =>
+      Promise.resolve(this.companyRoles.find((r) => matches(r, where)) ?? null),
+    create: ({ data }: { data: Row }) => {
+      const id = `00000000-0000-4000-8000-00000000000${this.companyRoles.length + 1}`;
+      const row = { id, ...data };
+      this.companyRoles.push(row);
+      return Promise.resolve(row);
+    },
+    update: ({ where, data }: { where: Row; data: Row }) => {
+      const row = this.companyRoles.find((r) => matches(r, where));
+      Object.assign(row ?? {}, data);
+      return Promise.resolve(row);
+    },
+    delete: ({ where }: { where: Row }) => {
+      this.companyRoles = this.companyRoles.filter((r) => !matches(r, where));
+      return Promise.resolve({});
+    },
+  };
+  invitation = {
+    count: ({ where }: { where: Row }) =>
+      Promise.resolve(this.invitationRows.filter((i) => matches(i, where)).length),
+  };
   addOnFeatureKeys: string[] = [];
   permissions: Row[] = [];
   featurePermissionEdges: Row[] = [];
@@ -163,7 +191,7 @@ describe("AccessManagementRepository — catalog reads", () => {
     expect(await repo.listFeatureCatalog()).toEqual([
       { key: "orders", name: "Orders", category: "operations", isActive: true },
     ]);
-    expect(await repo.listTemplateKeys()).toEqual(["owner"]);
+    expect(await repo.listTemplateKeys(COMPANY)).toEqual(["owner"]);
     expect(await repo.featureExists("orders")).toBe(true);
     expect(await repo.featureExists("nope")).toBe(false);
   });
@@ -176,9 +204,110 @@ describe("AccessManagementRepository — catalog reads", () => {
       description: "All",
       permissions: [{ permissionKey: "orders.read" }],
     });
-    expect(await repo.listPermissionTemplates()).toEqual([
-      { key: "owner", name: "Owner", description: "All", permissions: ["orders.read"] },
+    expect(await repo.listPermissionTemplates(COMPANY)).toEqual([
+      {
+        key: "owner",
+        name: "Owner",
+        description: "All",
+        permissions: ["orders.read"],
+        custom: false,
+      },
     ]);
+  });
+});
+
+describe("AccessManagementRepository — company roles", () => {
+  const input = { name: "Night shift", description: null, permissionKeys: ["orders.read"] };
+
+  it("creates a role, lists it after the system templates, and counts its key as a template key", async () => {
+    const { repo, db } = make();
+    db.templates.push({ key: "owner", name: "Owner", description: null, permissions: [] });
+
+    const created = await repo.createCompanyRole({
+      companyId: COMPANY,
+      actorId: ADMIN,
+      role: input,
+    });
+    if (created.kind !== "created") throw new Error("expected created");
+    expect(created.role.custom).toBe(true);
+    expect(created.role.key.startsWith("role:")).toBe(true);
+
+    const listed = await repo.listPermissionTemplates(COMPANY);
+    expect(listed.map((t) => t.key)).toEqual(["owner", created.role.key]);
+    expect(await repo.listTemplateKeys(COMPANY)).toContain(created.role.key);
+  });
+
+  it("refuses a second role with the same name in the company", async () => {
+    const { repo } = make();
+    await repo.createCompanyRole({ companyId: COMPANY, actorId: ADMIN, role: input });
+    expect(
+      await repo.createCompanyRole({ companyId: COMPANY, actorId: ADMIN, role: input }),
+    ).toEqual({ kind: "name_taken" });
+  });
+
+  it("updates a role and returns before/after, or not_found for an unknown id", async () => {
+    const { repo } = make();
+    const created = await repo.createCompanyRole({
+      companyId: COMPANY,
+      actorId: ADMIN,
+      role: input,
+    });
+    if (created.kind !== "created") throw new Error("expected created");
+    const roleId = created.role.key.slice("role:".length);
+
+    const updated = await repo.updateCompanyRole({
+      companyId: COMPANY,
+      actorId: ADMIN,
+      roleId,
+      role: {
+        name: "Day shift",
+        description: "Mornings",
+        permissionKeys: ["orders.read", "orders.manage"],
+      },
+    });
+    if (updated.kind !== "updated") throw new Error("expected updated");
+    expect(updated.before.name).toBe("Night shift");
+    expect(updated.after).toMatchObject({
+      name: "Day shift",
+      permissions: ["orders.manage", "orders.read"],
+    });
+
+    expect(
+      await repo.updateCompanyRole({
+        companyId: COMPANY,
+        actorId: ADMIN,
+        roleId: "00000000-0000-4000-8000-0000000000ff",
+        role: input,
+      }),
+    ).toEqual({ kind: "not_found" });
+  });
+
+  it("deletes an unused role but refuses while a member or pending invitation holds it", async () => {
+    const { repo, db } = make();
+    const created = await repo.createCompanyRole({
+      companyId: COMPANY,
+      actorId: ADMIN,
+      role: input,
+    });
+    if (created.kind !== "created") throw new Error("expected created");
+    const roleId = created.role.key.slice("role:".length);
+
+    db.members.push({ companyId: COMPANY, role: created.role.key });
+    expect(await repo.deleteCompanyRole({ companyId: COMPANY, roleId })).toEqual({
+      kind: "in_use",
+    });
+
+    db.members = [];
+    db.invitationRows.push({ companyId: COMPANY, role: created.role.key, status: "pending" });
+    expect(await repo.deleteCompanyRole({ companyId: COMPANY, roleId })).toEqual({
+      kind: "in_use",
+    });
+
+    db.invitationRows = [];
+    expect((await repo.deleteCompanyRole({ companyId: COMPANY, roleId })).kind).toBe("deleted");
+    expect(await repo.deleteCompanyRole({ companyId: COMPANY, roleId })).toEqual({
+      kind: "not_found",
+    });
   });
 });
 

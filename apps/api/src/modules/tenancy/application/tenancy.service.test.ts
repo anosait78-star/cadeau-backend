@@ -211,6 +211,13 @@ class FakeTenancyRepo implements TenancyRepositoryPort {
     return Promise.resolve([...this.availablePermissionKeys]);
   }
 
+  /** `companyId:roleId` pairs of the company roles that exist in this fake. */
+  companyRoles = new Set<string>();
+
+  companyRoleExists(companyId: string, roleId: string): Promise<boolean> {
+    return Promise.resolve(this.companyRoles.has(`${companyId}:${roleId}`));
+  }
+
   listMembers(companyId: string): Promise<MemberView[]> {
     const list = this.members
       .filter((m) => m.companyId === companyId && m.status === "active")
@@ -743,6 +750,32 @@ describe("createInvitation — predefined template roles", () => {
         role: "store_manager",
         permissionKeys: ["orders.read"],
       }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("createInvitation — company-defined role", () => {
+  const ROLE_ID = "11111111-1111-4111-8111-111111111111";
+
+  it("accepts a role:<uuid> key that belongs to the inviting company", async () => {
+    const { service, repo } = build();
+    const { userId, companyId } = seedOwner(repo, "croles1@test.dev");
+    repo.companyRoles.add(`${companyId}:${ROLE_ID}`);
+    const principal: RequestPrincipal = { userId, sessionId: randomUUID(), companyId };
+    const created = await service.createInvitation(principal, companyId, {
+      role: `role:${ROLE_ID}`,
+    });
+    expect(created.invitation.role).toBe(`role:${ROLE_ID}`);
+    expect(created.invitation.customPermissionKeys).toEqual([]);
+  });
+
+  it("400s a role id that does not exist, or belongs to another company", async () => {
+    const { service, repo } = build();
+    const { userId, companyId } = seedOwner(repo, "croles2@test.dev");
+    repo.companyRoles.add(`${randomUUID()}:${ROLE_ID}`); // someone else's role
+    const principal: RequestPrincipal = { userId, sessionId: randomUUID(), companyId };
+    await expect(
+      service.createInvitation(principal, companyId, { role: `role:${ROLE_ID}` }),
     ).rejects.toMatchObject({ status: 400 });
   });
 });

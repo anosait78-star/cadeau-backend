@@ -4,12 +4,12 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
-  IsIn,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from "class-validator";
-import { INVITABLE_ROLES, type InvitableRole } from "../../domain/tenancy-roles";
+import { INVITABLE_ROLE_PATTERN, INVITABLE_ROLES } from "../../domain/tenancy-roles";
 import type { InvitationRecord } from "../../domain/tenancy.types";
 import type { AcceptInvitationResult, CreatedInvitation } from "../../application/tenancy.service";
 
@@ -25,9 +25,14 @@ export { INVITABLE_ROLES, TEMPLATE_ROLES, CUSTOM_ROLE } from "../../domain/tenan
  * directly, and the invitee signs up with whatever address they choose.
  */
 export class CreateInvitationDto {
-  @ApiProperty({ enum: INVITABLE_ROLES, example: "store_manager" })
-  @IsIn(INVITABLE_ROLES, { message: `role must be one of: ${INVITABLE_ROLES.join(", ")}` })
-  role!: InvitableRole;
+  @ApiProperty({
+    example: "store_manager",
+    description: `One of: ${INVITABLE_ROLES.join(", ")} — or "role:<uuid>" for a role the company defined itself.`,
+  })
+  @Matches(INVITABLE_ROLE_PATTERN, {
+    message: `role must be one of: ${INVITABLE_ROLES.join(", ")}, or a company role key (role:<uuid>)`,
+  })
+  role!: string;
 
   @ApiPropertyOptional({
     type: [String],

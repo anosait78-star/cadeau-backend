@@ -14,6 +14,18 @@ export interface PermissionTemplateView {
   readonly name: string;
   readonly description: string | null;
   readonly permissions: readonly string[];
+  /**
+   * `true` for a role the company defined itself (key `role:<uuid>`), `false`
+   * for a seeded system template. Only company roles can be edited or deleted.
+   */
+  readonly custom: boolean;
+}
+
+/** What a caller supplies to create or replace a company role. */
+export interface CompanyRoleInput {
+  readonly name: string;
+  readonly description: string | null;
+  readonly permissionKeys: readonly string[];
 }
 
 /**

@@ -27,15 +27,20 @@ export function RoleCard({
   memberCount,
   canManage,
   onEdit,
+  onDelete,
   onViewAll,
 }: {
   readonly template: PermissionTemplateView;
   readonly memberCount: number;
   readonly canManage: boolean;
   readonly onEdit: () => void;
+  readonly onDelete: () => void;
   readonly onViewAll: () => void;
 }): ReactNode {
   const { t } = useI18n();
+  // System templates are shared reference data: only a role the company made
+  // itself can be changed or removed.
+  const canChange = canManage && template.custom;
   const label = templateLabel(template, t);
   const color = roleColor(template.key);
   const Icon = roleIcon(template.key);
@@ -77,8 +82,13 @@ export function RoleCard({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={onViewAll}>{t("team.roles.viewAll")}</DropdownMenuItem>
-            {canManage ? (
+            {canChange ? (
               <DropdownMenuItem onSelect={onEdit}>{t("team.roles.edit")}</DropdownMenuItem>
+            ) : null}
+            {canChange ? (
+              <DropdownMenuItem onSelect={onDelete} className="text-destructive">
+                {t("team.roles.delete")}
+              </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -114,7 +124,7 @@ export function RoleCard({
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        {canManage ? (
+        {canChange ? (
           <Button
             variant="outline"
             size="sm"

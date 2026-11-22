@@ -112,6 +112,7 @@ model Company {
   featureFlags                CompanyFeatureFlag[]
   addOns                      AddOn[]
   memberPermissions           MemberPermission[]
+  companyRoles                CompanyRole[]
   units                       Unit[]
   productCategories           ProductCategory[]
   orderLabels                 OrderLabel[]
@@ -202,6 +203,27 @@ model CompanyMember {
   @@index([userId], map: "company_members_user_idx")
   @@index([warehouseId], map: "company_members_warehouse_idx")
   @@map("company_members")
+}
+
+/// A role a company defined for itself (Team → "Add new role"). Tenant-scoped.
+/// A member holds it through `company_members.role = "role:<id>"`; the system
+/// templates in `permission_templates` stay global, seed-only data.
+model CompanyRole {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  name           String
+  description    String?
+  permissionKeys String[] @default([]) @map("permission_keys")
+  createdBy      String?  @map("created_by") @db.Uuid
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, name], map: "company_roles_company_name_key")
+  @@index([companyId], map: "company_roles_company_idx")
+  @@map("company_roles")
 }
 
 /// Refresh-token family per sign-in (EPIC-4 · M4.2). User-owned (RLS by

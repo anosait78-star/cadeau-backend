@@ -8,6 +8,7 @@ import {
   type SessionReissuePort,
 } from "../../../shared/contracts/session-reissue.port";
 import type { TokenPair } from "../../../shared/contracts/token-pair";
+import { parseCompanyRoleKey } from "../../../shared/access/company-role-key";
 import { AppErrors } from "../../../shared/errors/app-exception";
 import { CLOCK, type Clock } from "../../../shared/time/clock";
 import { TENANCY_AUDIT, type TenancyAuditPort } from "../domain/tenancy-audit.port";
@@ -223,6 +224,13 @@ export class TenancyService {
       throw AppErrors.forbidden("Only an existing Owner can invite another Owner.");
     }
     const customPermissionKeys = await this.resolveCustomPermissionKeys(companyId, input);
+
+    // A company-defined role must be one THIS company owns — the id inside
+    // `role:<uuid>` is caller-supplied, so it is never trusted on its own.
+    const companyRoleId = parseCompanyRoleKey(input.role);
+    if (companyRoleId !== null && !(await this.repo.companyRoleExists(companyId, companyRoleId))) {
+      throw AppErrors.validation("Unknown role for this company.");
+    }
 
     const code = randomBytes(32).toString("base64url");
     const invitation = await this.repo.createInvitation({

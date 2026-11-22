@@ -86,6 +86,9 @@ export interface TenancyRepositoryPort {
    */
   listCompanyAvailablePermissionKeys(companyId: string): Promise<string[]>;
 
+  /** Whether `roleId` is a role this company defined itself (invitation `role:<uuid>`). */
+  companyRoleExists(companyId: string, roleId: string): Promise<boolean>;
+
   /** Active members of the given (active) tenant, oldest membership first. */
   listMembers(companyId: string): Promise<MemberView[]>;
 

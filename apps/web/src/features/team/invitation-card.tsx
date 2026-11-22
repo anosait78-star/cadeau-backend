@@ -19,10 +19,13 @@ export function InvitationCard({
   invitation,
   canManage,
   onRevoke,
+  roleNames,
 }: {
   readonly invitation: TeamInvitation;
   readonly canManage: boolean;
   readonly onRevoke: () => void;
+  /** Company-defined role key → name, so a `role:<id>` invitation shows its role's real name. */
+  readonly roleNames?: ReadonlyMap<string, string>;
 }): ReactNode {
   const { t, locale } = useI18n();
   const expired = new Date(invitation.expiresAt).getTime() <= Date.now();
@@ -40,7 +43,7 @@ export function InvitationCard({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="font-semibold text-foreground">{roleName(invitation.role, t)}</p>
+          <p className="font-semibold text-foreground">{roleName(invitation.role, t, roleNames)}</p>
           <StatusBadge
             label={
               invitation.status === "pending" && expired

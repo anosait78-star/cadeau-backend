@@ -22,6 +22,8 @@ export interface PermissionTemplateView {
   readonly name: string;
   readonly description: string | null;
   readonly permissions: string[];
+  /** `true` for a role this company defined itself — the only kind that can be edited or deleted. */
+  readonly custom: boolean;
 }
 
 /** `GET /v1/access/capabilities` — the caller's effective capabilities (cached server-side). */
@@ -37,6 +39,31 @@ export function getFeatures(): Promise<{ data: FeatureView[] }> {
 /** `GET /v1/access/permission-templates` — the role templates. */
 export function getPermissionTemplates(): Promise<{ data: PermissionTemplateView[] }> {
   return apiFetch<{ data: PermissionTemplateView[] }>("/access/permission-templates");
+}
+
+/** What the role form sends: a name, an optional description, and the permission keys. */
+export interface RoleInput {
+  readonly name: string;
+  readonly description: string | null;
+  readonly permissionKeys: readonly string[];
+}
+
+/** `POST /v1/access/roles` — create a role for the active company. */
+export function createRole(input: RoleInput): Promise<PermissionTemplateView> {
+  return apiFetch<PermissionTemplateView>("/access/roles", { method: "POST", body: input });
+}
+
+/** `PUT /v1/access/roles/{id}` — replace a company role (`id` is the key without its `role:` prefix). */
+export function updateRole(roleId: string, input: RoleInput): Promise<PermissionTemplateView> {
+  return apiFetch<PermissionTemplateView>(`/access/roles/${roleId}`, {
+    method: "PUT",
+    body: input,
+  });
+}
+
+/** `DELETE /v1/access/roles/{id}` — delete a company role nobody holds. */
+export function deleteRole(roleId: string): Promise<void> {
+  return apiFetch<void>(`/access/roles/${roleId}`, { method: "DELETE" });
 }
 
 /** One active member's role and effective permission keys. */

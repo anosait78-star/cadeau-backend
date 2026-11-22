@@ -31,11 +31,14 @@ export function MemberCard({
   permissions,
   canManage,
   onRemove,
+  roleNames,
 }: {
   readonly member: TeamMember;
   readonly permissions: MemberPermissionsState;
   readonly canManage: boolean;
   readonly onRemove: () => void;
+  /** Company-defined role key → name, so a `role:<id>` member shows their role's real name. */
+  readonly roleNames?: ReadonlyMap<string, string>;
 }): ReactNode {
   const { t, locale } = useI18n();
   const color = roleColor(member.role);
@@ -63,7 +66,7 @@ export function MemberCard({
               className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
               style={{ backgroundColor: roleTint(color, 16), color: roleText(color) }}
             >
-              {roleName(member.role, t)}
+              {roleName(member.role, t, roleNames)}
             </span>
             <StatusBadge
               label={t(`team.status.${member.status}` as TranslationKey)}

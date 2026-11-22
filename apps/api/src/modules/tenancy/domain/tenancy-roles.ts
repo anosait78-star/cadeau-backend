@@ -42,6 +42,15 @@ export const INVITABLE_ROLES = [...TEMPLATE_ROLES, CUSTOM_ROLE] as const;
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 /**
+ * Matches every role an invitation may carry: a fixed template, the `custom`
+ * sentinel, or a company-defined role key (`role:<uuid>`). Whether a company
+ * role actually exists for the inviting company is checked by the service.
+ */
+export const INVITABLE_ROLE_PATTERN = new RegExp(
+  `^(?:${INVITABLE_ROLES.join("|")}|role:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`,
+);
+
+/**
  * The Vendor template key (Vendor Accounts, Phase 1). Deliberately NOT part of
  * `TEMPLATE_ROLES`/`INVITABLE_ROLES` — a vendor membership always carries a
  * `warehouseId`, which the general `POST /companies/:id/invitations` endpoint
