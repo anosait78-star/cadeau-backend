@@ -3,6 +3,7 @@ import type { RequestPrincipal } from "../../../shared/auth/authenticated-reques
 import { AppErrors } from "../../../shared/errors/app-exception";
 import { AccessResolverService } from "../../../shared/access/access-resolver.service";
 import { CapabilityCache } from "../../../shared/access/capability-cache";
+import { parseCompanyRoleKey } from "../../../shared/access/company-role-key";
 import {
   PLATFORM_ADMIN_REPOSITORY,
   type PlatformAdminRepositoryPort,
@@ -200,7 +201,9 @@ export class AccessService {
       actorId: principal.userId,
       action: "access.permissions_changed",
       entityType: "company_role",
-      entityId: roleKey,
+      // audit_log.entity_id is a uuid column: record the role's id, not its
+      // "role:<id>" member-role key.
+      entityId: parseCompanyRoleKey(roleKey) ?? roleKey,
       changes: { before, after },
     });
   }

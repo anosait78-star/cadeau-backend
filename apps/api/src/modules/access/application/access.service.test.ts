@@ -132,6 +132,9 @@ describe("AccessService.listMemberPermissions", () => {
   });
 });
 
+/** audit_log.entity_id is a uuid column, so the audit must carry the bare id, never "role:<id>". */
+const ROLE_UUID = "11111111-1111-4111-8111-111111111111";
+
 describe("AccessService — company roles", () => {
   const catalog = [
     { key: "orders.read", description: null, featureKey: "orders", available: true },
@@ -139,7 +142,7 @@ describe("AccessService — company roles", () => {
     { key: "finance.read", description: null, featureKey: "finance", available: false },
   ];
   const view = {
-    key: "role:r1",
+    key: `role:${ROLE_UUID}`,
     name: "Night shift",
     description: null,
     permissions: ["orders.read"],
@@ -162,7 +165,7 @@ describe("AccessService — company roles", () => {
       role: { name: "Night shift", description: null, permissionKeys: ["orders.read"] },
     });
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ entityType: "company_role", entityId: "role:r1" }),
+      expect.objectContaining({ entityType: "company_role", entityId: ROLE_UUID }),
     );
 
     const taken = build({
@@ -241,7 +244,7 @@ describe("AccessService — company roles", () => {
     });
     await service.deleteRole(PRINCIPAL, "r1");
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ entityType: "company_role", entityId: "role:r1" }),
+      expect.objectContaining({ entityType: "company_role", entityId: ROLE_UUID }),
     );
   });
 });
