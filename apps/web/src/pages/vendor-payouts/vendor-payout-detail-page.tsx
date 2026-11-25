@@ -107,7 +107,7 @@ function VendorPayoutDetail({ warehouseId }: { warehouseId: string }): ReactNode
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 lg:p-6">
-      <Link to="/vendor-payouts" className="text-sm text-primary hover:underline">
+      <Link to="/finance?tab=vendorPayouts" className="text-sm text-primary hover:underline">
         {t("vendorPayouts.detail.back")}
       </Link>
 

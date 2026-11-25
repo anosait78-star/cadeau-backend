@@ -1,4 +1,4 @@
-import { BarChart3, ChevronRight, ShoppingCart, UsersRound, Wallet } from "lucide-react";
+import { Banknote, BarChart3, ChevronRight, ShoppingCart, UsersRound, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -6,7 +6,9 @@ import { Link, useSearchParams } from "react-router";
 import { FeatureGate } from "@/components/access/feature-gate";
 import { EmptyState } from "@/components/states/empty-state";
 import { useToast } from "@/components/toast/toast";
+import { useCapabilities } from "@/features/access/use-capabilities";
 import { listSuppliers } from "@/features/finance/finance-api";
+import { VendorPayoutsPage } from "@/pages/vendor-payouts/vendor-payouts-page";
 import { listProducts, listVariants } from "@/features/products/products-api";
 import { listWarehouses } from "@/features/inventory/inventory-api";
 import { useI18n } from "@/i18n/i18n-provider";
@@ -18,21 +20,28 @@ import { PurchaseOrdersTab } from "./purchase-orders-tab";
 import { ReportsTab } from "./reports-tab";
 import { SuppliersTab } from "./suppliers-tab";
 
-type Tab = "expenses" | "purchaseOrders" | "reports" | "suppliers";
+type Tab = "expenses" | "purchaseOrders" | "reports" | "suppliers" | "vendorPayouts";
 
 /** In display order; the first is the default. */
-const TABS: readonly Tab[] = ["expenses", "purchaseOrders", "reports", "suppliers"];
+const TABS: readonly Tab[] = [
+  "expenses",
+  "purchaseOrders",
+  "reports",
+  "suppliers",
+  "vendorPayouts",
+];
 
 const TAB_ICONS: Readonly<Record<Tab, LucideIcon>> = {
   expenses: Wallet,
   purchaseOrders: ShoppingCart,
   reports: BarChart3,
   suppliers: UsersRound,
+  vendorPayouts: Banknote,
 };
 
 /** The open tab lives in `?tab=`, so a refresh or a shared link reopens it. */
-function parseTab(value: string | null): Tab {
-  return TABS.find((key) => key === value) ?? "expenses";
+function parseTab(value: string | null, tabs: readonly Tab[]): Tab {
+  return tabs.find((key) => key === value) ?? "expenses";
 }
 
 /**
@@ -69,7 +78,15 @@ function FinanceScreen(): ReactNode {
   const { t } = useI18n();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = parseTab(searchParams.get("tab"));
+  const { has } = useCapabilities();
+  // "حسابات التجار" lives here as a tab, shown only with its own feature +
+  // permission (the API re-checks both — ADR-003).
+  const tabs = TABS.filter(
+    (key) =>
+      key !== "vendorPayouts" ||
+      has({ feature: "vendor_payouts", permission: "vendor_payouts.read" }),
+  );
+  const tab = parseTab(searchParams.get("tab"), tabs);
   const [suppliers, setSuppliers] = useState<Option[]>([]);
   const [variants, setVariants] = useState<Option[]>([]);
   const [warehouses, setWarehouses] = useState<Option[]>([]);
@@ -146,7 +163,7 @@ function FinanceScreen(): ReactNode {
         aria-label={t("finance.title")}
         className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0 lg:pb-0"
       >
-        {TABS.map((key) => {
+        {tabs.map((key) => {
           const Icon = TAB_ICONS[key];
           const active = tab === key;
           return (
@@ -189,6 +206,7 @@ function FinanceScreen(): ReactNode {
       ) : null}
       {tab === "expenses" ? <ExpensesTab suppliers={suppliers} onNotify={flash} /> : null}
       {tab === "reports" ? <ReportsTab onNotify={flash} /> : null}
+      {tab === "vendorPayouts" ? <VendorPayoutsPage embedded /> : null}
     </div>
   );
 }

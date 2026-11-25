@@ -10,7 +10,6 @@ import { FinancePage } from "@/pages/finance/finance-page";
 import { InventoryPage } from "@/pages/inventory/inventory-page";
 import { VendorWarehousesPage } from "@/pages/warehouses/vendor-warehouses-page";
 import { MasterDataPage } from "@/pages/master-data/master-data-page";
-import { MessagingPage } from "@/pages/messaging/messaging-page";
 import { OrdersPage } from "@/pages/orders/orders-page";
 import { ProductsPage } from "@/pages/products/products-page";
 import { LoginPage } from "@/pages/auth/login-page";
@@ -26,7 +25,6 @@ import { VendorOrdersPage } from "@/pages/vendor/vendor-orders-page";
 import { VendorProductsPage } from "@/pages/vendor/vendor-products-page";
 import { VendorAccountPage } from "@/pages/vendor/vendor-account-page";
 import { VendorPayoutDetailPage } from "@/pages/vendor-payouts/vendor-payout-detail-page";
-import { VendorPayoutsPage } from "@/pages/vendor-payouts/vendor-payouts-page";
 import { NotificationsPage } from "@/pages/settings/notifications-page";
 import { SettingsPage } from "@/pages/settings/settings-page";
 import { TeamPage } from "@/pages/settings/team-page";
@@ -55,10 +53,14 @@ export const router = createBrowserRouter([
           { path: "vendor/products", element: <VendorProductsPage /> },
           { path: "vendor/messages", element: <VendorMessagesPage /> },
           { path: "vendor/account", element: <VendorAccountPage /> },
-          { path: "vendor-payouts", element: <VendorPayoutsPage /> },
+          // Old links: these now live as tabs of other pages.
+          {
+            path: "vendor-payouts",
+            element: <Navigate to="/finance?tab=vendorPayouts" replace />,
+          },
           { path: "vendor-payouts/:warehouseId", element: <VendorPayoutDetailPage /> },
           { path: "orders", element: <OrdersPage /> },
-          { path: "messages", element: <MessagingPage /> },
+          { path: "messages", element: <Navigate to="/vendor-warehouses?tab=messages" replace /> },
           { path: "customers", element: <CustomersPage /> },
           { path: "products", element: <ProductsPage /> },
           { path: "inventory", element: <InventoryPage /> },

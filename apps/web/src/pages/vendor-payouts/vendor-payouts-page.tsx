@@ -29,7 +29,7 @@ type State =
  * A table on desktop, cards on a phone (ADR-002). Each vendor opens their own
  * page, where payouts are requested and settled.
  */
-export function VendorPayoutsPage(): ReactNode {
+export function VendorPayoutsPage({ embedded = false }: { embedded?: boolean } = {}): ReactNode {
   const { t } = useI18n();
   return (
     <FeatureGate
@@ -40,12 +40,12 @@ export function VendorPayoutsPage(): ReactNode {
         </div>
       }
     >
-      <VendorPayoutsScreen />
+      <VendorPayoutsScreen embedded={embedded} />
     </FeatureGate>
   );
 }
 
-function VendorPayoutsScreen(): ReactNode {
+function VendorPayoutsScreen({ embedded }: { embedded: boolean }): ReactNode {
   const { t, locale } = useI18n();
   const isDesktop = useIsDesktop();
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -79,11 +79,21 @@ function VendorPayoutsScreen(): ReactNode {
   const totalOwed = visible.reduce((sum, v) => sum + v.owedMinor, 0);
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 lg:p-6">
-      <PageTitle
-        title={t("vendorPayouts.list.title")}
-        description={t("vendorPayouts.list.subtitle")}
-      />
+    <div
+      className={
+        embedded
+          ? "flex w-full flex-col gap-4"
+          : "mx-auto flex w-full max-w-5xl flex-col gap-4 lg:p-6"
+      }
+    >
+      {embedded ? (
+        <p className="text-sm text-muted-foreground">{t("vendorPayouts.list.subtitle")}</p>
+      ) : (
+        <PageTitle
+          title={t("vendorPayouts.list.title")}
+          description={t("vendorPayouts.list.subtitle")}
+        />
+      )}
 
       {state.kind === "loading" ? <LoadingState /> : null}
       {state.kind === "error" ? <ErrorState onRetry={() => void load()} /> : null}

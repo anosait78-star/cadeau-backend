@@ -20,7 +20,11 @@ import { ThreadView } from "@/features/messaging/thread-view";
 import { useThreadList } from "@/features/messaging/use-thread-list";
 import { useI18n } from "@/i18n/i18n-provider";
 
-export function MessagingPage(): ReactNode {
+/**
+ * `embedded` renders it as a tab inside another page (the vendor-warehouses
+ * page): no outer width/padding and no page title of its own.
+ */
+export function MessagingPage({ embedded = false }: { embedded?: boolean } = {}): ReactNode {
   const { t } = useI18n();
   return (
     <FeatureGate
@@ -31,7 +35,7 @@ export function MessagingPage(): ReactNode {
         </div>
       }
     >
-      <MessagingScreen />
+      <MessagingScreen embedded={embedded} />
     </FeatureGate>
   );
 }
@@ -43,7 +47,7 @@ export function MessagingPage(): ReactNode {
  * only — the same split `messaging.controller.ts` enforces, re-checked here
  * only so the button doesn't invite a click that the API would then refuse.
  */
-function MessagingScreen(): ReactNode {
+function MessagingScreen({ embedded }: { embedded: boolean }): ReactNode {
   const { t } = useI18n();
   const { user } = useAuth();
   const toast = useToast();
@@ -91,9 +95,19 @@ function MessagingScreen(): ReactNode {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 lg:p-6">
+    <div
+      className={
+        embedded
+          ? "flex w-full max-w-3xl flex-col gap-4"
+          : "mx-auto flex w-full max-w-3xl flex-col gap-4 lg:p-6"
+      }
+    >
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <PageTitle title={t("messaging.title")} description={t("messaging.subtitle")} />
+        {embedded ? (
+          <p className="text-sm text-muted-foreground">{t("messaging.subtitle")}</p>
+        ) : (
+          <PageTitle title={t("messaging.title")} description={t("messaging.subtitle")} />
+        )}
         <PermissionGate permission="messaging.manage">
           <Button onClick={() => void openPicker()}>
             <Plus className="h-4 w-4" aria-hidden="true" />

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { MessageCircle, Store } from "lucide-react";
+import { useSearchParams } from "react-router";
+import { useCapabilities } from "@/features/access/use-capabilities";
+import { cn } from "@/lib/cn";
+import { MessagingPage } from "@/pages/messaging/messaging-page";
 import { FeatureGate } from "@/components/access/feature-gate";
 import { PermissionGate } from "@/components/access/permission-gate";
 import { DataGrid } from "@/components/data-grid/data-grid";
@@ -63,6 +68,21 @@ function VendorWarehousesScreen(): ReactNode {
   const toast = useToast();
   const [state, setState] = useState<WarehouseState>({ kind: "loading" });
   const [query, setQuery] = useState("");
+  const { has } = useCapabilities();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Messages live here as a tab, shown only with their own feature + permission.
+  const showMessages = has({ feature: "messaging", permission: "messaging.read" });
+  const tab = showMessages && searchParams.get("tab") === "messages" ? "messages" : "warehouses";
+  const changeTab = (next: "warehouses" | "messages"): void => {
+    setSearchParams(
+      (previous) => {
+        const params = new URLSearchParams(previous);
+        params.set("tab", next);
+        return params;
+      },
+      { replace: true },
+    );
+  };
 
   const flash = useCallback((text: string): void => toast.show(text), [toast]);
 
@@ -92,20 +112,53 @@ function VendorWarehousesScreen(): ReactNode {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 lg:p-6">
       <PageTitle title={t("vendorWarehouses.title")} description={t("vendorWarehouses.subtitle")} />
-      <Input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={t("vendorWarehouses.search")}
-        aria-label={t("vendorWarehouses.search")}
-        className="sm:max-w-sm"
-      />
-      <WarehousesTab
-        state={visible}
-        onReload={load}
-        onNotify={flash}
-        emptyTitle={searching ? t("vendorWarehouses.noMatch") : t("inventory.warehouses.empty")}
-      />
+      {showMessages ? (
+        <div role="tablist" aria-label={t("vendorWarehouses.title")} className="flex gap-2">
+          {(["warehouses", "messages"] as const).map((key) => {
+            const active = tab === key;
+            const Icon = key === "messages" ? MessageCircle : Store;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => changeTab(key)}
+                className={cn(
+                  "inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-sm font-medium shadow-xs transition-colors lg:px-4",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-foreground hover:border-primary/40 hover:text-primary",
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {key === "messages" ? t("nav.messages") : t("inventory.tab.warehouses")}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {tab === "messages" ? (
+        <MessagingPage embedded />
+      ) : (
+        <>
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("vendorWarehouses.search")}
+            aria-label={t("vendorWarehouses.search")}
+            className="sm:max-w-sm"
+          />
+          <WarehousesTab
+            state={visible}
+            onReload={load}
+            onNotify={flash}
+            emptyTitle={searching ? t("vendorWarehouses.noMatch") : t("inventory.warehouses.empty")}
+          />
+        </>
+      )}
     </div>
   );
 }

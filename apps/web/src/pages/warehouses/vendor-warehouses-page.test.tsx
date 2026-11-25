@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CapabilitiesContext,
@@ -38,7 +39,9 @@ function renderPage(
 ) {
   return render(
     <I18nProvider>
-      <ToastProvider>{caps(features, permissions, <VendorWarehousesPage />)}</ToastProvider>
+      <MemoryRouter>
+        <ToastProvider>{caps(features, permissions, <VendorWarehousesPage />)}</ToastProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 }

@@ -54,20 +54,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     feature: "inventory",
     permission: "inventory.read",
   },
-  {
-    to: "/messages",
-    labelKey: "nav.messages",
-    icon: MessageCircle,
-    feature: "messaging",
-    permission: "messaging.read",
-  },
-  {
-    to: "/vendor-payouts",
-    labelKey: "nav.vendorPayouts",
-    icon: Banknote,
-    feature: "vendor_payouts",
-    permission: "vendor_payouts.read",
-  },
+  // Messages are a tab of /vendor-warehouses, vendor accounts a tab of /finance.
   { to: "/finance", labelKey: "nav.finance", icon: Wallet, feature: "finance" },
   {
     to: "/analytics",
