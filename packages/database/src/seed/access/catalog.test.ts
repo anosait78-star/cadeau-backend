@@ -59,6 +59,13 @@ describe("access catalog integrity", () => {
     );
   });
 
+  it("lets managers — and no agent or vendor — see who entered an order", () => {
+    const holders = TEMPLATES.filter((t) => t.permissions.includes("orders.view_creator")).map(
+      (t) => t.key,
+    );
+    expect(holders.sort()).toEqual(["manager", "owner", "store_manager"]);
+  });
+
   it("grants the vendor-group status override to Owner and Manager only", () => {
     const holders = TEMPLATES.filter((t) =>
       t.permissions.includes("orders.vendor_groups.override"),

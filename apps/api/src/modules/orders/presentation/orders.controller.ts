@@ -137,7 +137,7 @@ export class OrdersController {
     });
     res.status(replayed ? HttpStatus.OK : HttpStatus.CREATED);
     res.setHeader("Location", `/v1/orders/${order.id}`);
-    return OrderDto.fromDetail(order);
+    return OrderDto.fromDetail(await this.service.withCreator(principal, order));
   }
 
   @Post("bulk/status")
@@ -229,7 +229,8 @@ export class OrdersController {
     @Param("orderId", ParseUUIDPipe) orderId: string,
     @Body() body: UpdateOrderDto,
   ): Promise<OrderDto> {
-    return OrderDto.fromDetail(await this.service.update(principal, orderId, body));
+    const order = await this.service.update(principal, orderId, body);
+    return OrderDto.fromDetail(await this.service.withCreator(principal, order));
   }
 
   @Post(":orderId/status")
@@ -242,13 +243,12 @@ export class OrdersController {
     @Param("orderId", ParseUUIDPipe) orderId: string,
     @Body() body: TransitionOrderDto,
   ): Promise<OrderDto> {
-    return OrderDto.fromDetail(
-      await this.service.transition(principal, orderId, {
-        toStatus: body.toStatus,
-        ...(body.reasonId !== undefined ? { reasonId: body.reasonId } : {}),
-        ...(body.note !== undefined ? { note: body.note } : {}),
-      }),
-    );
+    const order = await this.service.transition(principal, orderId, {
+      toStatus: body.toStatus,
+      ...(body.reasonId !== undefined ? { reasonId: body.reasonId } : {}),
+      ...(body.note !== undefined ? { note: body.note } : {}),
+    });
+    return OrderDto.fromDetail(await this.service.withCreator(principal, order));
   }
 
   @Post(":orderId/assign")
@@ -261,7 +261,8 @@ export class OrdersController {
     @Param("orderId", ParseUUIDPipe) orderId: string,
     @Body() body: AssignOrderDto,
   ): Promise<OrderDto> {
-    return OrderDto.fromDetail(await this.service.assign(principal, orderId, body.assigneeId));
+    const order = await this.service.assign(principal, orderId, body.assigneeId);
+    return OrderDto.fromDetail(await this.service.withCreator(principal, order));
   }
 
   @Get(":orderId/vendor-groups")

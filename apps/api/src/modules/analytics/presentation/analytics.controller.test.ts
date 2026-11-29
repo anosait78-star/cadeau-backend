@@ -107,6 +107,11 @@ function makeService(): ServiceMock {
     getProducts: vi.fn().mockResolvedValue(products()),
     getInventory: vi.fn().mockResolvedValue(inventory()),
     getStaff: vi.fn().mockResolvedValue(staff()),
+    getVendors: vi.fn().mockResolvedValue({
+      rows: [
+        { vendorId: "w1", vendorName: "Nour", orderCount: 4, unitsSold: 9, revenueMinor: 90000 },
+      ],
+    }),
     getProfitability: vi.fn().mockResolvedValue(profitability()),
     exportAxis: vi.fn().mockResolvedValue({
       filename: "analytics-business-2026-01-01-2026-01-31.csv",
@@ -162,6 +167,33 @@ describe("AnalyticsController", () => {
     const dto = await controller.staff(principal, {});
     expect(service.getStaff).toHaveBeenCalledWith(principal, {});
     expect(dto.rows).toHaveLength(1);
+  });
+
+  it("renders the vendors axis", async () => {
+    const service = makeService();
+    const controller = new AnalyticsController(service as unknown as AnalyticsService);
+    const dto = await controller.vendors(principal, {});
+    expect(service.getVendors).toHaveBeenCalledWith(principal, {});
+    expect(dto.rows[0]).toEqual({
+      vendorId: "w1",
+      vendorName: "Nour",
+      orderCount: 4,
+      unitsSold: 9,
+      revenueMinor: 90000,
+    });
+  });
+
+  it("guards the vendors axis with analytics.read, like every other axis", () => {
+    const vendors = AnalyticsController.prototype.vendors;
+    const staffHandler = AnalyticsController.prototype.staff;
+    const guardKeys = Reflect.getMetadataKeys(staffHandler).filter(
+      // Everything but the route path and the OpenAPI docs: guards, capability, method.
+      (key: unknown) => typeof key === "string" && !key.startsWith("swagger/") && key !== "path",
+    );
+    expect(guardKeys.length).toBeGreaterThan(0);
+    for (const key of guardKeys) {
+      expect(Reflect.getMetadata(key, vendors)).toEqual(Reflect.getMetadata(key, staffHandler));
+    }
   });
 
   it("renders the profitability axis", async () => {

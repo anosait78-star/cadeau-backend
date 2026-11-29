@@ -16,6 +16,7 @@ import type {
   CustomerAddressView,
   CustomerListView,
   CustomerMergeResult,
+  CustomerOrderLineView,
   CustomerOrderReviewSummary,
   CustomerOrderSummaryView,
   CustomerView,
@@ -534,6 +535,30 @@ export class CustomerOrderReviewSummaryDto {
   }
 }
 
+/** One product line in a customer's purchase history. */
+export class CustomerOrderLineDto {
+  @ApiProperty({ format: "uuid" })
+  id!: string;
+  @ApiProperty({ example: "Classic Mug — Red", description: "Name frozen at order time." })
+  name!: string;
+  @ApiProperty({ example: 2 })
+  quantity!: number;
+  @ApiProperty({ example: 10000, description: "Unit sell price, integer minor units." })
+  unitPrice!: number;
+  @ApiProperty({ example: 20000, description: "unitPrice × quantity, integer minor units." })
+  lineTotal!: number;
+
+  static from(view: CustomerOrderLineView): CustomerOrderLineDto {
+    const dto = new CustomerOrderLineDto();
+    dto.id = view.id;
+    dto.name = view.name;
+    dto.quantity = view.quantity;
+    dto.unitPrice = view.unitPrice;
+    dto.lineTotal = view.lineTotal;
+    return dto;
+  }
+}
+
 /** A row of a customer's order history (EPIC-11). */
 export class CustomerOrderSummaryDto {
   @ApiProperty({ format: "uuid" })
@@ -542,6 +567,14 @@ export class CustomerOrderSummaryDto {
   orderNumber!: number;
   @ApiProperty({ example: "processing" })
   status!: string;
+  @ApiProperty({ example: 32000, description: "Sum of the lines, integer minor units." })
+  subtotal!: number;
+  @ApiProperty({ example: 5000, description: "Shipping fee, integer minor units." })
+  shippingFee!: number;
+  @ApiProperty({ example: 2000, description: "Discount, integer minor units." })
+  discount!: number;
+  @ApiProperty({ type: [CustomerOrderLineDto], description: "What was bought (max 50 lines)." })
+  items!: CustomerOrderLineDto[];
   @ApiProperty({ example: 35000, description: "Order total, integer minor units." })
   total!: number;
   @ApiProperty({ example: 0, description: "COD collected, integer minor units." })
@@ -560,6 +593,10 @@ export class CustomerOrderSummaryDto {
     dto.id = view.id;
     dto.orderNumber = view.orderNumber;
     dto.status = view.status;
+    dto.subtotal = view.subtotal;
+    dto.shippingFee = view.shippingFee;
+    dto.discount = view.discount;
+    dto.items = view.items.map((line) => CustomerOrderLineDto.from(line));
     dto.total = view.total;
     dto.collectedAmount = view.collectedAmount;
     dto.createdAt = view.createdAt;

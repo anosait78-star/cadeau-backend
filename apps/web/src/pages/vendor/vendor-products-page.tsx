@@ -66,12 +66,9 @@ function ProductCard({
       <CardContent className="flex flex-col items-center gap-2 p-3 text-center">
         <ProductThumb imageUrl={product.imageUrl} size="md" className="h-20 w-20" />
         <p className="line-clamp-2 text-sm font-medium text-foreground">{product.name}</p>
-        <p className="text-sm font-semibold tabular-nums" dir="ltr">
-          {formatMoney(product.priceMinor, locale)}
-        </p>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {wholesaleLabel}:{" "}
-          <span className="tabular-nums" dir="ltr">
+          <span className="font-semibold tabular-nums text-foreground" dir="ltr">
             {product.wholesaleCostMinor === null
               ? "—"
               : formatMoney(product.wholesaleCostMinor, locale)}

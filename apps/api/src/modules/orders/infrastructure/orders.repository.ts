@@ -17,6 +17,7 @@ import type {
   OrderActivityView,
   OrderItemView,
   OrderListView,
+  OrderSource,
   OrderVendorGroupView,
   OrderView,
   OrderWriteResult,
@@ -121,6 +122,7 @@ const ORDER_LIST_SELECT = {
   collectedAmount: true,
   paymentStatus: true,
   salesChannel: true,
+  createdBy: true,
   statusChangedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -150,6 +152,16 @@ const ORDER_DETAIL_SELECT = {
   items: { select: ITEM_SELECT, orderBy: { createdAt: "asc" as const } },
 } as const;
 
+/**
+ * {@link OrderSource}, derived — no stored column. The storefront sync is the
+ * only writer of `sales_channel = storefront` (the order form rejects it), so
+ * that alone marks a synced order, whatever its `created_by` says.
+ */
+export function orderSource(salesChannel: string | null, createdBy: string | null): OrderSource {
+  if (salesChannel === "storefront") return "storefront";
+  return createdBy === null ? "unknown" : "staff";
+}
+
 type OrderListRow = Prisma.OrderGetPayload<{ select: typeof ORDER_LIST_SELECT }>;
 type OrderDetailRow = Prisma.OrderGetPayload<{ select: typeof ORDER_DETAIL_SELECT }>;
 
@@ -175,6 +187,26 @@ export class OrdersRepository implements OrdersRepositoryPort {
     // customer address it is copied from (2026-09-13).
     @Inject(APP_CONFIG) private readonly config: InjectedAppConfig,
   ) {}
+
+  /** {@link OrdersRepositoryPort.creatorNames} — tenant context only, never user-bound. */
+  async creatorNames(
+    companyId: string,
+    userIds: readonly string[],
+  ): Promise<Record<string, string>> {
+    if (userIds.length === 0) return {};
+    const members = await this.tenantTx(companyId, (tx) =>
+      tx.companyMember.findMany({
+        where: { companyId, userId: { in: [...userIds] } },
+        select: { userId: true, user: { select: { fullName: true, email: true } } },
+      }),
+    );
+    const names: Record<string, string> = {};
+    for (const m of members) {
+      const name = m.user.fullName?.trim();
+      names[m.userId] = name !== undefined && name.length > 0 ? name : m.user.email;
+    }
+    return names;
+  }
 
   async list(companyId: string, query: ParsedOrderListQuery): Promise<KeysetPage<OrderListView>> {
     const limit = clampLimit(query.limit);
@@ -699,6 +731,48 @@ export class OrdersRepository implements OrdersRepositoryPort {
     return new Map(rows.map((row) => [row.id, row.product.imageUrl]));
   }
 
+  /**
+   * What a vendor is paid per unit for each of their order lines — shown to
+   * the vendor in place of the store's sell price, which they must never see.
+   * The vendor ledger's frozen accrual wins; a line not accrued yet falls back
+   * to the variant's current wholesale cost; unpriced → 0 + `needsPricing`.
+   * Call AFTER {@link productImagesByVariant} (both read product variants).
+   */
+  private async vendorUnitPrices(
+    tx: Tx,
+    companyId: string,
+    items: readonly { readonly id: string; readonly variantId: string }[],
+  ): Promise<Map<string, { price: number; needsPricing: boolean }>> {
+    const prices = new Map<string, { price: number; needsPricing: boolean }>();
+    if (items.length === 0) return prices;
+    const accrued = await tx.vendorLedgerEntry.findMany({
+      where: { companyId, kind: "accrual", orderItemId: { in: items.map((i) => i.id) } },
+      select: { orderItemId: true, unitCostMinor: true, needsPricing: true },
+    });
+    for (const row of accrued) {
+      if (row.orderItemId === null) continue;
+      prices.set(row.orderItemId, {
+        price: Number(row.unitCostMinor ?? 0n),
+        needsPricing: row.needsPricing,
+      });
+    }
+    const missing = items.filter((i) => !prices.has(i.id));
+    if (missing.length === 0) return prices;
+    const variants = await tx.productVariant.findMany({
+      where: { id: { in: [...new Set(missing.map((i) => i.variantId))] }, companyId },
+      select: { id: true, wholesaleCostMinor: true },
+    });
+    const costByVariant = new Map(variants.map((v) => [v.id, v.wholesaleCostMinor]));
+    for (const item of missing) {
+      const cost = costByVariant.get(item.variantId) ?? null;
+      prices.set(item.id, {
+        price: cost === null ? 0 : Number(cost),
+        needsPricing: cost === null,
+      });
+    }
+    return prices;
+  }
+
   private async materializeVendorGroups(
     tx: Tx,
     actor: WriteActor,
@@ -963,7 +1037,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
             variantId: true,
             nameSnapshot: true,
             quantity: true,
-            price: true,
+            // No `price`: a vendor sees their wholesale price, never the store's.
           },
         }),
       ]);
@@ -979,6 +1053,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
         companyId,
         items.map((i) => i.variantId),
       );
+      const unitPrices = await this.vendorUnitPrices(tx, companyId, items);
 
       return groups.map(
         (group): OrderVendorGroupView => ({
@@ -999,7 +1074,8 @@ export class OrdersRepository implements OrdersRepositoryPort {
             variantId: item.variantId,
             nameSnapshot: item.nameSnapshot,
             quantity: Number(item.quantity),
-            price: Number(item.price),
+            price: unitPrices.get(item.id)?.price ?? 0,
+            needsPricing: unitPrices.get(item.id)?.needsPricing ?? true,
             imageUrl: imageByVariant.get(item.variantId) ?? null,
           })),
         }),
@@ -1055,7 +1131,8 @@ export class OrdersRepository implements OrdersRepositoryPort {
             companyId: actor.companyId,
             warehouseId: group.warehouseId,
           },
-          select: { id: true, variantId: true, nameSnapshot: true, quantity: true, price: true },
+          // No `price`: this view goes back to the vendor (wholesale only).
+          select: { id: true, variantId: true, nameSnapshot: true, quantity: true },
         }),
       ]);
       const imageByVariant = await this.productImagesByVariant(
@@ -1063,6 +1140,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
         actor.companyId,
         items.map((i) => i.variantId),
       );
+      const unitPrices = await this.vendorUnitPrices(tx, actor.companyId, items);
 
       // Vendor Accounts, Phase 6: append to the Parent Order's own activity
       // log too — reuses the existing GET /orders/{id}/activity endpoint and
@@ -1092,7 +1170,8 @@ export class OrdersRepository implements OrdersRepositoryPort {
           variantId: item.variantId,
           nameSnapshot: item.nameSnapshot,
           quantity: Number(item.quantity),
-          price: Number(item.price),
+          price: unitPrices.get(item.id)?.price ?? 0,
+          needsPricing: unitPrices.get(item.id)?.needsPricing ?? true,
           imageUrl: imageByVariant.get(item.variantId) ?? null,
         })),
       };
@@ -1131,6 +1210,8 @@ export class OrdersRepository implements OrdersRepositoryPort {
       collectedAmount: Number(row.collectedAmount),
       paymentStatus: row.paymentStatus as OrderListView["paymentStatus"],
       salesChannel: (row.salesChannel ?? null) as OrderListView["salesChannel"],
+      createdById: row.createdBy,
+      source: orderSource(row.salesChannel, row.createdBy),
       statusChangedAt: row.statusChangedAt.toISOString(),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

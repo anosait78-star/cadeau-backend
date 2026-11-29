@@ -102,10 +102,43 @@ export class OrdersService {
   ): Promise<KeysetPage<OrderListView>> {
     const companyId = this.requireTenant(principal);
     const query = await this.scopeToOwnOrders(principal, this.parseQuery(rawQuery));
-    return withErrorMapping(
+    const page = await withErrorMapping(
       () => this.repo.list(companyId, query),
       (error) => this.mapError(error),
     );
+    return { ...page, data: await this.withCreators(principal, page.data) };
+  }
+
+  /**
+   * Adds `createdBy` — who keyed each order in — for a caller holding
+   * `orders.view_creator` (managers), resolving every name in one read.
+   * Anyone else gets the views back untouched, with no `createdBy` at all.
+   * A storefront order names nobody: its `created_by` is the connection's
+   * admin as a system attribution, not a person who entered it.
+   *
+   * Called for the HTTP reads/writes only (here and from the controller),
+   * never on the storefront paths, whose system principal has no caps to ask.
+   */
+  async withCreators<T extends OrderListView>(
+    principal: RequestPrincipal,
+    views: readonly T[],
+  ): Promise<T[]> {
+    const caps = await this.access.resolve(principal);
+    if (!can(caps, { permission: "orders.view_creator" })) return [...views];
+    const shown = (v: T): string | null => (v.source === "staff" ? v.createdById : null);
+    const ids = [...new Set(views.map(shown).filter((id): id is string => id !== null))];
+    const names =
+      ids.length === 0 ? {} : await this.repo.creatorNames(this.requireTenant(principal), ids);
+    return views.map((v) => {
+      const id = shown(v);
+      return { ...v, createdBy: id === null ? null : { id, name: names[id] ?? null } };
+    });
+  }
+
+  /** {@link withCreators} for a single order. */
+  async withCreator<T extends OrderListView>(principal: RequestPrincipal, view: T): Promise<T> {
+    const [decorated] = await this.withCreators(principal, [view]);
+    return decorated ?? view;
   }
 
   async statusCounts(
@@ -159,7 +192,7 @@ export class OrdersService {
     const order = await this.repo.findById(companyId, id);
     if (order === null) throw AppErrors.notFound("Order not found.");
     await this.assertVisible(principal, order);
-    return order;
+    return this.withCreator(principal, order);
   }
 
   async create(

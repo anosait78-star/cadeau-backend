@@ -6,7 +6,10 @@ export interface VendorGroupItem {
   readonly variantId: string;
   readonly nameSnapshot: string;
   readonly quantity: number;
+  /** My WHOLESALE unit price (what I'm paid) — the API never sends the store's sell price. */
   readonly price: number;
+  /** True while this line has no wholesale price yet (shown as 0). */
+  readonly needsPricing?: boolean;
   /** The product's display image, or null (Vendor Accounts, Phase 7). */
   readonly imageUrl: string | null;
 }

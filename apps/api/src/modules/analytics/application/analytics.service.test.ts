@@ -46,6 +46,7 @@ function fakeRepo(overrides: Partial<AnalyticsRepositoryPort> = {}): AnalyticsRe
       totalOnHandUnits: 0,
     })),
     getStaffPerformance: vi.fn(async () => []),
+    getVendorPerformance: vi.fn(async () => []),
     getProfitabilityFacts: vi.fn(async () => ({
       collectedMinor: 100000,
       cogsMinor: 40000,
@@ -172,6 +173,22 @@ describe("AnalyticsService", () => {
     });
     const summary = await service.getStaff(principal(), {});
     expect(summary.rows).toHaveLength(1);
+  });
+
+  it("computes the vendors summary for the requested window, and caches it", async () => {
+    const getVendorPerformance = vi.fn(async () => [
+      { vendorId: "w1", vendorName: "Nour", orderCount: 4, unitsSold: 9, revenueMinor: 90000 },
+    ]);
+    const { service } = makeService({ getVendorPerformance });
+    const query = { from: "2026-11-01T00:00:00.000Z", to: "2026-11-27T23:59:59.999Z" };
+    const summary = await service.getVendors(principal(), query);
+    expect(summary.rows).toHaveLength(1);
+    expect(getVendorPerformance).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ from: new Date(query.from), to: new Date(query.to) }),
+    );
+    await service.getVendors(principal(), query);
+    expect(getVendorPerformance).toHaveBeenCalledTimes(1);
   });
 
   it("computes profitability as current vs. the preceding window", async () => {

@@ -1,4 +1,4 @@
-import { BarChart3, ChevronRight, Download, LineChart, Package } from "lucide-react";
+import { BarChart3, ChevronRight, Download, LineChart, Package, Store } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -16,16 +16,21 @@ import type { TranslationKey } from "@/i18n/dictionaries";
 import { cn } from "@/lib/cn";
 import { ProductsTab } from "./products-tab";
 import { ProfitabilityTab } from "./profitability-tab";
+import { VendorsTab } from "./vendors-tab";
 
-/** The two axes this page shows. The first is the default. */
-type Tab = "products" | "profitability";
+/** The axes this page shows. The first is the default. */
+type Tab = "products" | "vendors" | "profitability";
 
-const TABS: readonly Tab[] = ["products", "profitability"];
+const TABS: readonly Tab[] = ["products", "vendors", "profitability"];
 
 const TAB_ICONS: Readonly<Record<Tab, LucideIcon>> = {
   products: Package,
+  vendors: Store,
   profitability: LineChart,
 };
+
+/** Tabs the CSV export covers; the vendors ranking has no export axis yet. */
+const EXPORTABLE: ReadonlySet<Tab> = new Set<Tab>(["products", "profitability"]);
 
 type Granularity = "day" | "week" | "month";
 
@@ -126,6 +131,7 @@ function AnalyticsScreen(): ReactNode {
   );
 
   const handleExport = useCallback(async (): Promise<void> => {
+    if (tab === "vendors") return;
     try {
       await exportAnalytics(tab, win);
       toast.show(t("analytics.export.done"));
@@ -203,19 +209,22 @@ function AnalyticsScreen(): ReactNode {
               ))}
             </select>
           </Field>
-          <PermissionGate permission="analytics.manage">
-            <Button
-              className="h-10 w-full gap-2 self-end lg:w-auto lg:shrink-0"
-              onClick={() => void handleExport()}
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              {t("analytics.actions.export")}
-            </Button>
-          </PermissionGate>
+          {EXPORTABLE.has(tab) ? (
+            <PermissionGate permission="analytics.manage">
+              <Button
+                className="h-10 w-full gap-2 self-end lg:w-auto lg:shrink-0"
+                onClick={() => void handleExport()}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {t("analytics.actions.export")}
+              </Button>
+            </PermissionGate>
+          ) : null}
         </div>
       </div>
 
       {tab === "products" ? <ProductsTab window={win} /> : null}
+      {tab === "vendors" ? <VendorsTab window={win} /> : null}
       {tab === "profitability" ? <ProfitabilityTab window={win} /> : null}
     </div>
   );

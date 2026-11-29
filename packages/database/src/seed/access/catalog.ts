@@ -129,6 +129,15 @@ export const PERMISSIONS: readonly PermissionDef[] = [
     description: "Set any vendor group's status, including moving it backward",
     feature: "orders",
   },
+  // Seeing who keyed each order in (2026-11-28). Split out from `orders.read`
+  // so a manager can audit their team without every agent seeing who took
+  // which order. Owner/Manager get it through ALL_PERMISSION_KEYS; Store
+  // Manager is granted it explicitly below.
+  {
+    key: "orders.view_creator",
+    description: "See which team member entered each order",
+    feature: "orders",
+  },
   // Posting is split out from `messaging.manage` (EPIC-17) because the two sides
   // of a vendor conversation need different powers. A vendor must be able to
   // write in their own thread, but `messaging.manage` also carries "every
@@ -217,6 +226,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
     permissions: [
       "access.read",
       "integrations.manage",
+      "orders.view_creator",
       ...perms(["orders", "products", "inventory", "customers", "shipping"], ["read", "manage"]),
       ...perms(["analytics", "finance", "vendor_payouts"], ["read"]),
       ...perms(["messaging"], ["read", "manage"]),

@@ -23,6 +23,7 @@ import type {
   CustomerWithAddresses,
   CustomerWriteResult,
 } from "../domain/customer.entity";
+import { CUSTOMER_ORDER_LINES_MAX } from "../domain/customer.entity";
 import type {
   CreateAddressInput,
   CreateCustomerInput,
@@ -410,9 +411,19 @@ export class CustomersRepository implements CustomersRepositoryPort {
           id: true,
           orderNumber: true,
           status: true,
+          subtotal: true,
+          shippingFee: true,
+          discount: true,
           total: true,
           collectedAmount: true,
           createdAt: true,
+          // What was bought. Never `costSnapshot` — COGS stays internal.
+          items: {
+            where: { companyId },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: CUSTOMER_ORDER_LINES_MAX,
+            select: { id: true, nameSnapshot: true, quantity: true, price: true },
+          },
           // Order.review is a plain Prisma relation on the shared schema — no
           // import from the `reviews` module (no-cross-feature-imports).
           review: {
@@ -431,9 +442,19 @@ export class CustomersRepository implements CustomersRepositoryPort {
         id: r.id,
         orderNumber: Number(r.orderNumber),
         status: r.status,
+        subtotal: Number(r.subtotal),
+        shippingFee: Number(r.shippingFee),
+        discount: Number(r.discount),
         total: Number(r.total),
         collectedAmount: Number(r.collectedAmount),
         createdAt: r.createdAt.toISOString(),
+        items: r.items.map((item) => ({
+          id: item.id,
+          name: item.nameSnapshot,
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.price),
+          lineTotal: Number(item.price * item.quantity),
+        })),
         review:
           r.review === null
             ? null

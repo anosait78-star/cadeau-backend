@@ -44,6 +44,7 @@ import {
   type OrderVendorGroup,
   type SalesChannel,
 } from "@/features/orders/orders-api";
+import { orderCreatorLabel } from "@/features/orders/order-creator";
 import { isKnownSalesChannel, SALES_CHANNEL_META } from "@/features/orders/sales-channel";
 import { listMembers, type TeamMember } from "@/features/team/team-api";
 import { ReviewSection } from "@/features/reviews/review-section";
@@ -552,6 +553,8 @@ function SummarySection({
     />
   );
   const notes = detail.notes !== null && detail.notes.trim().length > 0 ? detail.notes : null;
+  // Managers only: the API leaves `createdBy` out for everyone else.
+  const creator = orderCreatorLabel(detail, t);
 
   return (
     <div className="flex flex-col gap-6">
@@ -653,6 +656,9 @@ function SummarySection({
             label={t("orders.field.createdAt")}
             value={formatLongDate(detail.createdAt, locale)}
           />
+          {creator !== null ? (
+            <DetailRow label={t("orders.field.createdBy")} value={creator} />
+          ) : null}
           <DetailRow label={t("orders.field.items")} value={detail.itemCount} ltr />
           <DetailRow label={t("orders.field.payment")} value={paymentBadge} />
         </DetailGroup>

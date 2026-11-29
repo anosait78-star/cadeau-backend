@@ -263,6 +263,44 @@ describe("AnalyticsRepository — inventory", () => {
   });
 });
 
+describe("AnalyticsRepository — vendors", () => {
+  it("maps every vendor's sales value, order count and units — zero-sales vendors included", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        warehouse_id: "w1",
+        vendor_name: "Nour Crafts",
+        order_count: 4n,
+        units_sold: 9n,
+        revenue_minor: 90000n,
+      },
+      {
+        warehouse_id: "w2",
+        vendor_name: "Idle Shop",
+        order_count: 0n,
+        units_sold: 0n,
+        revenue_minor: 0n,
+      },
+    ]);
+
+    const rows = await repo.getVendorPerformance(COMPANY, WINDOW);
+    expect(rows).toEqual([
+      {
+        vendorId: "w1",
+        vendorName: "Nour Crafts",
+        orderCount: 4,
+        unitsSold: 9,
+        revenueMinor: 90000,
+      },
+      { vendorId: "w2", vendorName: "Idle Shop", orderCount: 0, unitsSold: 0, revenueMinor: 0 },
+    ]);
+    // Same sales rule as products: cancelled/returned lines never count.
+    const sql = (queryRaw.mock.calls[1]?.[0] as TemplateStringsArray).join("?");
+    expect(sql).toContain("NOT IN");
+    expect(sql).toContain("LEFT JOIN");
+  });
+});
+
 describe("AnalyticsRepository — staff", () => {
   it("maps raw rows, defaulting an unnamed assignee to Unassigned", async () => {
     const { repo, queryRaw } = makeRepo();

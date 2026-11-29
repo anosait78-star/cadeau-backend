@@ -14,6 +14,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { orderCreatorLabel } from "@/features/orders/order-creator";
 import { ORDER_STATUSES, type OrderListItem, type OrderStatus } from "@/features/orders/orders-api";
 import type { StatusDragProps, StatusDropTarget } from "@/hooks/use-status-drag";
 import type { TranslationKey } from "@/i18n/dictionaries";
@@ -394,6 +395,7 @@ function OrderBoardCard({
   // Dragging is a pointer-only affordance, so the same transitions must be
   // reachable without one. These are exactly the drops the board would accept.
   const targets = canManage ? TRANSITIONS[order.status] : [];
+  const creator = orderCreatorLabel(order, t);
   return (
     <div
       {...dragProps}
@@ -525,6 +527,12 @@ function OrderBoardCard({
           {formatMoney(order.total, locale)}
         </span>
       </div>
+      {/* Managers only — the API sends `createdBy` to `orders.view_creator` alone. */}
+      {creator !== null ? (
+        <p className="truncate text-caption text-muted-foreground">
+          {t("orders.field.createdBy")}: <span className="text-foreground">{creator}</span>
+        </p>
+      ) : null}
     </div>
   );
 }

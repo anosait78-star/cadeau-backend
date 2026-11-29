@@ -425,6 +425,18 @@ export class OrderItemDto {
   }
 }
 
+/** The team member who keyed an order in. */
+export class OrderCreatorDto {
+  @ApiProperty({ format: "uuid" })
+  id!: string;
+  @ApiProperty({
+    nullable: true,
+    example: "Mona Adel",
+    description: "Null when that user is no longer a member of the company.",
+  })
+  name!: string | null;
+}
+
 /** An order as a list row (no items). */
 export class OrderListItemDto extends OrderMoneyFields {
   @ApiProperty({ format: "uuid" })
@@ -451,6 +463,20 @@ export class OrderListItemDto extends OrderMoneyFields {
   warehouseId!: string | null;
   @ApiProperty({ example: 3 })
   itemCount!: number;
+  @ApiProperty({
+    enum: ["staff", "storefront", "unknown"],
+    description:
+      "How the order entered the system: keyed in by a team member, synced from the storefront, or unknown (an old order with no record).",
+  })
+  source!: string;
+  @ApiProperty({
+    type: OrderCreatorDto,
+    nullable: true,
+    required: false,
+    description:
+      "Who keyed the order in. Present only for callers holding `orders.view_creator`; null for storefront orders or when no creator was recorded.",
+  })
+  createdBy?: OrderCreatorDto | null;
   @ApiProperty({ format: "date-time" })
   statusChangedAt!: string;
   @ApiProperty({ format: "date-time" })
@@ -471,6 +497,13 @@ export class OrderListItemDto extends OrderMoneyFields {
     dto.governorateId = view.governorateId;
     dto.warehouseId = view.warehouseId;
     dto.itemCount = view.itemCount;
+    dto.source = view.source;
+    // `createdById` is never copied: only the permission-checked `createdBy`
+    // leaves the API, and only when the service attached it.
+    if (view.createdBy !== undefined) {
+      dto.createdBy =
+        view.createdBy === null ? null : { id: view.createdBy.id, name: view.createdBy.name };
+    }
     dto.subtotal = view.subtotal;
     dto.shippingFee = view.shippingFee;
     dto.isGiftWrap = view.isGiftWrap;
@@ -656,8 +689,17 @@ export class OrderVendorGroupItemDto {
   nameSnapshot!: string;
   @ApiProperty({ example: 2 })
   quantity!: number;
-  @ApiProperty({ example: 15000 })
+  @ApiProperty({
+    example: 9000,
+    description:
+      "Unit price, minor units. On vendor-facing endpoints this is the vendor's wholesale price — never the store's sell price.",
+  })
   price!: number;
+  @ApiProperty({
+    required: false,
+    description: "Vendor-facing endpoints only: true while the line has no wholesale price yet.",
+  })
+  needsPricing?: boolean;
   @ApiProperty({ nullable: true, description: "The product's display image, or null." })
   imageUrl!: string | null;
 
@@ -668,6 +710,7 @@ export class OrderVendorGroupItemDto {
     dto.nameSnapshot = view.nameSnapshot;
     dto.quantity = view.quantity;
     dto.price = view.price;
+    if (view.needsPricing !== undefined) dto.needsPricing = view.needsPricing;
     dto.imageUrl = view.imageUrl;
     return dto;
   }

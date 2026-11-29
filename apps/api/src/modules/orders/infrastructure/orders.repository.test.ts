@@ -8,7 +8,7 @@ import {
   PaymentStatusMismatchError,
   ReasonRequiredError,
 } from "../domain/orders.errors";
-import { OrdersRepository } from "./orders.repository";
+import { orderSource, OrdersRepository } from "./orders.repository";
 
 const COMPANY = "11111111-1111-1111-1111-111111111111";
 const ACTOR = "22222222-2222-2222-2222-222222222222";
@@ -172,6 +172,46 @@ const CREATE = {
   items: [{ variantId: "v1", quantity: 2, price: 15000 }],
   shippingFee: 5000,
 };
+
+describe("orderSource (who entered the order)", () => {
+  it("marks a storefront-synced order as storefront, whoever created_by names", () => {
+    expect(orderSource("storefront", "admin-who-connected-the-shop")).toBe("storefront");
+  });
+  it("marks an order keyed in by a team member as staff — form, CSV or paste alike", () => {
+    expect(orderSource(null, "u1")).toBe("staff");
+    expect(orderSource("whatsapp", "u1")).toBe("staff");
+  });
+  it("marks an old order with no creator recorded as unknown", () => {
+    expect(orderSource(null, null)).toBe("unknown");
+  });
+});
+
+describe("OrdersRepository — creatorNames", () => {
+  it("names each member by full name, falling back to email, in one tenant read", async () => {
+    const { repo, models } = makeRepo();
+    models.companyMember.findMany.mockResolvedValueOnce([
+      { userId: "u1", user: { fullName: "Mona Adel", email: "mona@x.test" } },
+      { userId: "u2", user: { fullName: "  ", email: "omar@x.test" } },
+      { userId: "u3", user: { fullName: null, email: "nour@x.test" } },
+    ]);
+    expect(await repo.creatorNames(COMPANY, ["u1", "u2", "u3", "gone"])).toEqual({
+      u1: "Mona Adel",
+      u2: "omar@x.test",
+      u3: "nour@x.test",
+    });
+    expect(models.companyMember.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { companyId: COMPANY, userId: { in: ["u1", "u2", "u3", "gone"] } },
+      }),
+    );
+  });
+
+  it("skips the read entirely for no ids", async () => {
+    const { repo, models } = makeRepo();
+    expect(await repo.creatorNames(COMPANY, [])).toEqual({});
+    expect(models.companyMember.findMany).not.toHaveBeenCalled();
+  });
+});
 
 describe("OrdersRepository — create", () => {
   it("issues a per-company number, freezes the cost snapshot, and computes money", async () => {
@@ -1098,6 +1138,38 @@ describe("OrdersRepository — vendor self-service (Vendor Accounts, Phase 3)", 
     });
   });
 
+  it("listVendorGroupsForWarehouse prices each item at its wholesale cost, never the store price", async () => {
+    const { repo, models } = makeRepo();
+    models.orderVendorGroup.findMany.mockResolvedValueOnce([
+      { id: "g1", orderId: "o1", status: "new", updatedAt: DATE },
+    ]);
+    models.order.findMany.mockResolvedValueOnce([{ id: "o1", orderNumber: 1001n }]);
+    models.warehouse.findFirst.mockResolvedValueOnce({ name: "Store A", code: "A" });
+    models.orderItem.findMany.mockResolvedValueOnce([
+      { id: "i1", orderId: "o1", variantId: "v1", nameSnapshot: "A", quantity: 1n },
+      { id: "i2", orderId: "o1", variantId: "v2", nameSnapshot: "B", quantity: 2n },
+      { id: "i3", orderId: "o1", variantId: "v3", nameSnapshot: "C", quantity: 1n },
+    ]);
+    // i1: frozen by the vendor ledger; i2: not accrued yet → the variant's
+    // current wholesale cost; i3: nobody priced it yet.
+    models.vendorLedgerEntry.findMany.mockResolvedValueOnce([
+      { orderItemId: "i1", unitCostMinor: 600n, needsPricing: false },
+    ]);
+    models.productVariant.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { id: "v2", wholesaleCostMinor: 1500n },
+      { id: "v3", wholesaleCostMinor: null },
+    ]);
+
+    const groups = await repo.listVendorGroupsForWarehouse(COMPANY, "w1");
+    const items = new Map(groups[0]?.items.map((i) => [i.id, i]));
+    expect(items.get("i1")).toMatchObject({ price: 600, needsPricing: false });
+    expect(items.get("i2")).toMatchObject({ price: 1500, needsPricing: false });
+    expect(items.get("i3")).toMatchObject({ price: 0, needsPricing: true });
+    // The store's sell price is never even read for a vendor.
+    const itemQuery = models.orderItem.findMany.mock.calls[0]?.[0] as { select: object };
+    expect(itemQuery.select).not.toHaveProperty("price");
+  });
+
   it("listVendorGroupsForWarehouse resolves each item's product image, or null when it has none (Phase 7)", async () => {
     const { repo, models } = makeRepo();
     models.orderVendorGroup.findMany.mockResolvedValueOnce([
@@ -1141,6 +1213,9 @@ describe("OrdersRepository — vendor self-service (Vendor Accounts, Phase 3)", 
 
     const updated = await repo.updateVendorGroupStatus(actor, "g1", "new", "processing");
     expect(updated).toMatchObject({ id: "g1", status: "processing", orderNumber: 1042 });
+    // A vendor's status change must not echo back the store's sell price.
+    const itemQuery = models.orderItem.findMany.mock.calls[0]?.[0] as { select: object };
+    expect(itemQuery.select).not.toHaveProperty("price");
     expect(models.orderVendorGroup.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "g1", companyId: COMPANY, status: "new" }),

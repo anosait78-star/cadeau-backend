@@ -5,8 +5,7 @@ export interface VendorProduct {
   readonly id: string;
   readonly name: string;
   readonly imageUrl: string | null;
-  /** Lowest sellable price among this product's variants, integer minor units. */
-  readonly priceMinor: number;
+  // No store selling price, by design: the API never sends it to a vendor.
   /** Lowest wholesale cost — what I am paid per unit. Null when not priced yet. */
   readonly wholesaleCostMinor: number | null;
   readonly availableQuantity: number;

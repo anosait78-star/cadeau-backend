@@ -37,6 +37,8 @@ function order(extra: Partial<OrderView> = {}): OrderView {
     collectedAmount: 0,
     paymentStatus: "unpaid",
     salesChannel: null,
+    createdById: null,
+    source: "unknown",
     statusChangedAt: "2026-01-01T00:00:00.000Z",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -69,6 +71,8 @@ function makeHarness(): Harness {
     statusCounts: vi.fn().mockResolvedValue({ new: 1 }),
     monthlyNumbers: vi.fn().mockResolvedValue({ o1: 5 }),
     getOne: vi.fn().mockResolvedValue(order()),
+    // Pass-through: the creator decoration itself is covered in the service tests.
+    withCreator: vi.fn((_p: unknown, view: unknown) => Promise.resolve(view)),
     create: vi.fn().mockResolvedValue({ order: order(), replayed: false }),
     update: vi.fn().mockResolvedValue(order()),
     transition: vi.fn().mockResolvedValue(order({ status: "processing" })),

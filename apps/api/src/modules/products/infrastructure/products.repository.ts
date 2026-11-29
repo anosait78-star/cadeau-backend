@@ -563,7 +563,8 @@ export class ProductsRepository implements ProductsRepositoryPort {
           variants: {
             where: { stock: { some: { warehouseId } } },
             select: {
-              sellingPriceMinor: true,
+              // Never select `sellingPriceMinor` here: a vendor must not learn
+              // what the store sells their product for.
               wholesaleCostMinor: true,
               stock: { where: { warehouseId }, select: { available: true } },
             },
@@ -571,12 +572,9 @@ export class ProductsRepository implements ProductsRepositoryPort {
         },
       });
       return products.map((product) => {
-        let priceMinor = 0;
         let wholesaleCostMinor: number | null = null;
         let availableQuantity = 0;
         for (const variant of product.variants) {
-          const price = Number(variant.sellingPriceMinor);
-          if (priceMinor === 0 || price < priceMinor) priceMinor = price;
           if (variant.wholesaleCostMinor !== null) {
             const cost = Number(variant.wholesaleCostMinor);
             if (wholesaleCostMinor === null || cost < wholesaleCostMinor) wholesaleCostMinor = cost;
@@ -587,7 +585,6 @@ export class ProductsRepository implements ProductsRepositoryPort {
           id: product.id,
           name: product.name,
           imageUrl: product.imageUrl,
-          priceMinor,
           wholesaleCostMinor,
           availableQuantity,
         };

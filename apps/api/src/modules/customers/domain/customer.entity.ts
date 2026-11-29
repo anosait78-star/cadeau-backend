@@ -103,16 +103,36 @@ export interface CustomerOrderReviewSummary {
  * reaching into the orders module's own view types (`no-cross-feature-imports`);
  * the full order lives behind `/v1/orders/{orderId}`.
  */
+/** One product line on an order in a customer's purchase history. */
+export interface CustomerOrderLineView {
+  readonly id: string;
+  /** The line's name as frozen when the order was placed. */
+  readonly name: string;
+  readonly quantity: number;
+  /** Unit sell price, integer minor units. */
+  readonly unitPrice: number;
+  /** `unitPrice × quantity`, integer minor units. */
+  readonly lineTotal: number;
+}
+
 export interface CustomerOrderSummaryView {
   readonly id: string;
   readonly orderNumber: number;
   readonly status: string;
+  readonly subtotal: number;
+  readonly shippingFee: number;
+  readonly discount: number;
   readonly total: number;
   readonly collectedAmount: number;
   readonly createdAt: string;
   /** `null` when the order has no review yet — a normal state, not an error. */
   readonly review: CustomerOrderReviewSummary | null;
+  /** What was bought on this order (capped at {@link CUSTOMER_ORDER_LINES_MAX}). */
+  readonly items: readonly CustomerOrderLineView[];
 }
+
+/** Lines returned per order in a customer's history — bounds one page's size. */
+export const CUSTOMER_ORDER_LINES_MAX = 50;
 
 /** The outcome of a merge: the ids that were folded together. */
 export interface CustomerMergeResult {

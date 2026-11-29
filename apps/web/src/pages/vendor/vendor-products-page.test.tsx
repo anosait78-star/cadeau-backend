@@ -29,7 +29,7 @@ function vendorProduct(overrides: Record<string, unknown> = {}): Record<string, 
     id: "p1",
     name: "Classic Mug",
     imageUrl: null,
-    priceMinor: 15000,
+    wholesaleCostMinor: 9000,
     availableQuantity: 12,
     ...overrides,
   };
@@ -73,11 +73,23 @@ function renderPage(fetchMock: ReturnType<typeof vi.fn>): void {
 describe("VendorProductsPage (Vendor Accounts)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders my warehouse's products, name/price/available quantity", async () => {
+  it("renders my warehouse's products, name/wholesale price/available quantity", async () => {
     renderPage(routedFetch({}));
     expect(await screen.findByText("Classic Mug")).toBeInTheDocument();
-    expect(screen.getByText("150.00")).toBeInTheDocument();
+    expect(screen.getByText("90.00")).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();
+  });
+
+  it("never shows a store selling price, even if a stale API sent one", async () => {
+    renderPage(routedFetch({ products: [vendorProduct({ priceMinor: 15000 })] }));
+    expect(await screen.findByText("Classic Mug")).toBeInTheDocument();
+    expect(screen.queryByText("150.00")).not.toBeInTheDocument();
+  });
+
+  it("marks a product with no wholesale price yet as not priced", async () => {
+    renderPage(routedFetch({ products: [vendorProduct({ wholesaleCostMinor: null })] }));
+    expect(await screen.findByText("Classic Mug")).toBeInTheDocument();
+    expect(screen.getByText("—")).toBeInTheDocument();
   });
 
   it("shows the empty state when the warehouse has no stocked products yet", async () => {

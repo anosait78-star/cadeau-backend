@@ -505,12 +505,7 @@ export class VendorProductDto {
   @ApiProperty({ nullable: true, description: "Display image URL." })
   imageUrl!: string | null;
 
-  @ApiProperty({
-    example: 15000,
-    description: "Lowest sellable price among this product's variants, integer minor units.",
-  })
-  priceMinor!: number;
-
+  // No store selling price here, by design: a vendor sees only what they are paid.
   @ApiProperty({
     example: 9000,
     nullable: true,
@@ -526,7 +521,6 @@ export class VendorProductDto {
     dto.id = view.id;
     dto.name = view.name;
     dto.imageUrl = view.imageUrl;
-    dto.priceMinor = view.priceMinor;
     dto.wholesaleCostMinor = view.wholesaleCostMinor;
     dto.availableQuantity = view.availableQuantity;
     return dto;

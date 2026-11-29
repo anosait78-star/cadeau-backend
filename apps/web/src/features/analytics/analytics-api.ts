@@ -77,6 +77,27 @@ export function getProductsAnalytics(options: AnalyticsWindow = {}): Promise<Pro
   return apiFetch<ProductsSummary>(`/analytics/products${buildQuery(options)}`);
 }
 
+/** One vendor's sales in the window (a vendor = a vendor warehouse). */
+export interface VendorPerformanceRow {
+  readonly vendorId: string;
+  readonly vendorName: string;
+  /** Distinct orders with at least one of this vendor's lines. */
+  readonly orderCount: number;
+  readonly unitsSold: number;
+  /** Sales value of those lines, integer minor units. */
+  readonly revenueMinor: number;
+}
+
+/** Every vendor, zero-sales ones included, highest revenue first. */
+export interface VendorsSummary {
+  readonly rows: readonly VendorPerformanceRow[];
+}
+
+/** `GET /v1/analytics/vendors` — cancelled/returned orders never count. */
+export function getVendorsAnalytics(options: AnalyticsWindow = {}): Promise<VendorsSummary> {
+  return apiFetch<VendorsSummary>(`/analytics/vendors${buildQuery(options)}`);
+}
+
 export interface ProfitabilityPeriod {
   readonly collectedMinor: number;
   readonly cogsMinor: number;

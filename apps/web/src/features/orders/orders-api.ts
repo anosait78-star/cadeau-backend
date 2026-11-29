@@ -89,9 +89,25 @@ export interface OrderListItem extends OrderMoney {
   /** Where the order came from; null on orders that predate this, or unrecorded. */
   readonly salesChannel?: SalesChannel | null;
   readonly itemCount: number;
+  /** How the order entered: keyed in by staff, synced from the storefront, or unknown (old). */
+  readonly source?: OrderSource;
+  /**
+   * Who keyed it in — sent only to managers (`orders.view_creator`); absent
+   * for everyone else. Null for storefront orders or when nobody was recorded.
+   */
+  readonly createdBy?: OrderCreator | null;
   readonly statusChangedAt: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+/** How an order entered the system (derived by the API). */
+export type OrderSource = "staff" | "storefront" | "unknown";
+
+/** The team member who keyed an order in; `name` null once they left the company. */
+export interface OrderCreator {
+  readonly id: string;
+  readonly name: string | null;
 }
 
 /**

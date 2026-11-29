@@ -15,7 +15,6 @@ function product(extra: Partial<VendorProductView> = {}): VendorProductView {
     id: "p1",
     name: "Classic Mug",
     imageUrl: null,
-    priceMinor: 15000,
     wholesaleCostMinor: 9000,
     availableQuantity: 12,
     ...extra,
@@ -37,7 +36,13 @@ describe("VendorProductsController (Vendor Accounts)", () => {
     const res = await controller.list(principal);
     expect(service.listMyVendorProducts).toHaveBeenCalledWith(principal);
     expect(res.data).toHaveLength(1);
-    expect(res.data[0]).toMatchObject({ id: "p1", availableQuantity: 12, priceMinor: 15000 });
+    expect(res.data[0]).toMatchObject({
+      id: "p1",
+      availableQuantity: 12,
+      wholesaleCostMinor: 9000,
+    });
+    // The store's selling price is never part of a vendor's response.
+    expect(Object.keys(res.data[0] ?? {})).not.toContain("priceMinor");
   });
 
   it("returns an empty list when the vendor has no warehouse membership", async () => {

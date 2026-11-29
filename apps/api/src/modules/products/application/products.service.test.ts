@@ -352,11 +352,11 @@ describe("listMyVendorProducts (Vendor Accounts)", () => {
   it("delegates to the repository for the caller's own warehouse", async () => {
     h.repo.findVendorWarehouseId.mockResolvedValueOnce("w1");
     h.repo.listForWarehouse.mockResolvedValueOnce([
-      { id: "p1", name: "Mug", imageUrl: null, priceMinor: 15000, availableQuantity: 12 },
+      { id: "p1", name: "Mug", imageUrl: null, wholesaleCostMinor: 9000, availableQuantity: 12 },
     ]);
     const products = await h.service.listMyVendorProducts(principal());
     expect(products).toEqual([
-      { id: "p1", name: "Mug", imageUrl: null, priceMinor: 15000, availableQuantity: 12 },
+      { id: "p1", name: "Mug", imageUrl: null, wholesaleCostMinor: 9000, availableQuantity: 12 },
     ]);
     expect(h.repo.listForWarehouse).toHaveBeenCalledWith(COMPANY, "w1");
   });

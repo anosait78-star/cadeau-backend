@@ -65,9 +65,38 @@ export interface OrderListView extends OrderMoney {
   /** Where the order came from; null when nobody recorded one. */
   readonly salesChannel: SalesChannel | null;
   readonly itemCount: number;
+  /**
+   * The user the order was created as (`orders.created_by`). Internal: never
+   * sent to a client as-is — {@link createdBy} is what a manager sees. For a
+   * storefront order this is the connection's admin (system attribution),
+   * not someone who keyed it in, which is why {@link source} exists.
+   */
+  readonly createdById: string | null;
+  /** How the order entered the system — derived, see {@link OrderSource}. */
+  readonly source: OrderSource;
+  /**
+   * Who keyed the order in, for callers holding `orders.view_creator` only;
+   * absent otherwise. `null` for a storefront order or one with no record.
+   * `name` is null when that user is no longer a member of the company.
+   */
+  readonly createdBy?: OrderCreator | null;
   readonly statusChangedAt: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+/**
+ * How an order entered the system, derived (no stored column):
+ * - `storefront` — synced from a connected shop (`sales_channel = storefront`);
+ * - `staff` — entered by a team member (form, CSV import, smart paste);
+ * - `unknown` — an old order with no creator recorded.
+ */
+export type OrderSource = "staff" | "storefront" | "unknown";
+
+/** The team member who entered an order. */
+export interface OrderCreator {
+  readonly id: string;
+  readonly name: string | null;
 }
 
 /**
@@ -101,7 +130,14 @@ export interface OrderVendorGroupItemView {
   readonly variantId: string;
   readonly nameSnapshot: string;
   readonly quantity: number;
+  /**
+   * Unit price for whoever reads this view: the store's sell price on the
+   * company's tracking view, but the vendor's WHOLESALE price on every
+   * vendor-facing read — a vendor never learns what the store charges.
+   */
   readonly price: number;
+  /** Vendor-facing reads only: true while no wholesale price is known yet. */
+  readonly needsPricing?: boolean;
   /**
    * The variant's product's display image (Vendor Accounts, Phase 7) — the
    * same `Product.imageUrl` column products already expose; `null` when the

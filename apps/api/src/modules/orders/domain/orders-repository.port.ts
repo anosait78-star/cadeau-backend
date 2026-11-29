@@ -121,6 +121,14 @@ export interface OrdersRepositoryPort {
   list(companyId: string, query: ParsedOrderListQuery): Promise<KeysetPage<OrderListView>>;
 
   /**
+   * Display names of the given users, as members of this company (full name,
+   * else email). A user who is not (or no longer) a member is simply absent.
+   * Read in a tenant-only transaction, never a user-bound one, so the
+   * `profiles` RLS policy cannot hide the other members' rows.
+   */
+  creatorNames(companyId: string, userIds: readonly string[]): Promise<Record<string, string>>;
+
+  /**
    * Each order's number within its own calendar month (Africa/Cairo), for the
    * orders board's `50/5` label and nowhere else: the company's 50th order,
    * the 5th of its month.

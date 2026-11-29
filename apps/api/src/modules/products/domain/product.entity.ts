@@ -71,8 +71,7 @@ export interface VendorProductView {
   readonly id: string;
   readonly name: string;
   readonly imageUrl: string | null;
-  /** Lowest `sellingPriceMinor` among this product's variants stocked in the warehouse. */
-  readonly priceMinor: number;
+  // Deliberately no store selling price: a vendor must never see it.
   /**
    * Lowest wholesale cost among those same variants — what the vendor is paid
    * per unit. `null` when none of them is priced yet.

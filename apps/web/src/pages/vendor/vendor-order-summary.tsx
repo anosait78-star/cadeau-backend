@@ -52,7 +52,9 @@ export function VendorOrderSummary({
                 </span>
               </span>
               <span className="shrink-0 tabular-nums" dir="ltr">
-                {formatMoney(item.price * item.quantity, locale)}
+                {item.needsPricing === true
+                  ? t("products.variant.wholesaleUnpriced")
+                  : formatMoney(item.price * item.quantity, locale)}
               </span>
             </li>
           ))}

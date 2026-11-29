@@ -15,6 +15,7 @@ import {
   ProductsSummaryDto,
   ProfitabilitySummaryDto,
   StaffSummaryDto,
+  VendorsSummaryDto,
 } from "./dto/analytics.dto";
 
 /** The feature key every analytics route gates on (EPIC-14 catalog, decision D1). */
@@ -81,6 +82,17 @@ export class AnalyticsController {
     @Query() query: AnalyticsWindowQueryDto,
   ): Promise<StaffSummaryDto> {
     return StaffSummaryDto.from(await this.service.getStaff(principal, query));
+  }
+
+  @Get("vendors")
+  @RequireCapability({ feature: ANALYTICS_FEATURE, permission: "analytics.read" })
+  @ApiOperation({ summary: "Vendors sales summary", operationId: "getVendorsAnalytics" })
+  @ApiOkResponse({ type: VendorsSummaryDto })
+  async vendors(
+    @CurrentUser() principal: RequestPrincipal,
+    @Query() query: AnalyticsWindowQueryDto,
+  ): Promise<VendorsSummaryDto> {
+    return VendorsSummaryDto.from(await this.service.getVendors(principal, query));
   }
 
   @Get("profitability")

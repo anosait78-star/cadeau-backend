@@ -21,6 +21,7 @@ import {
   type ProductsSummary,
   type ProfitabilitySummary,
   type StaffSummary,
+  type VendorsSummary,
 } from "../domain/analytics.entity";
 import {
   parseAnalyticsQuery,
@@ -134,6 +135,26 @@ export class AnalyticsService {
       to: query.to,
     });
     const summary: StaffSummary = { rows };
+    this.cache.set(key, summary);
+    return summary;
+  }
+
+  /** Every vendor's sales in the window — the frontend ranks top/bottom by value or count. */
+  async getVendors(
+    principal: RequestPrincipal,
+    rawQuery: RawAnalyticsQuery,
+  ): Promise<VendorsSummary> {
+    const companyId = this.requireTenant(principal);
+    const query = this.parseWindow(rawQuery);
+    const key = AnalyticsCache.key(companyId, "vendors", query.from, query.to, query.granularity);
+    const cached = this.cache.get<VendorsSummary>(key);
+    if (cached !== null) return cached;
+
+    const rows = await this.repo.getVendorPerformance(companyId, {
+      from: query.from,
+      to: query.to,
+    });
+    const summary: VendorsSummary = { rows };
     this.cache.set(key, summary);
     return summary;
   }

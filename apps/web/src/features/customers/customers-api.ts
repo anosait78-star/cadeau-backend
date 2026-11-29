@@ -159,11 +159,28 @@ export interface CustomerOrderReview {
   readonly createdAt: string;
 }
 
+/** One product line on an order in a customer's purchase history. */
+export interface CustomerOrderLine {
+  readonly id: string;
+  /** The line's name as frozen when the order was placed. */
+  readonly name: string;
+  readonly quantity: number;
+  /** Unit sell price, integer minor units. */
+  readonly unitPrice: number;
+  /** `unitPrice × quantity`, integer minor units. */
+  readonly lineTotal: number;
+}
+
 /** A row of a customer's order history (EPIC-11). */
 export interface CustomerOrder {
   readonly id: string;
   readonly orderNumber: number;
   readonly status: string;
+  readonly subtotal: number;
+  readonly shippingFee: number;
+  readonly discount: number;
+  /** What was bought (the API caps this at 50 lines per order). */
+  readonly items: readonly CustomerOrderLine[];
   readonly total: number;
   readonly collectedAmount: number;
   readonly createdAt: string;

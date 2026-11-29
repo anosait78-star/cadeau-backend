@@ -123,7 +123,7 @@ export interface ProductsRepositoryPort {
   /**
    * Active products stocked in one warehouse (Vendor Accounts) — every
    * variant with an `InventoryStock` row there, `availableQuantity` and
-   * `priceMinor` derived from those rows only. No pagination: a single
+   * `wholesaleCostMinor` derived from those rows only (never the selling price). No pagination: a single
    * warehouse's catalog is bounded, matching the vendor order groups read.
    */
   listForWarehouse(companyId: string, warehouseId: string): Promise<readonly VendorProductView[]>;

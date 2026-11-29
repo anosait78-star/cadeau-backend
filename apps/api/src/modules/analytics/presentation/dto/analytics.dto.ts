@@ -18,6 +18,8 @@ import type {
   SparklinePoint,
   StaffPerformanceRow,
   StaffSummary,
+  VendorPerformanceRow,
+  VendorsSummary,
 } from "../../domain/analytics.entity";
 
 /** Shared query params for every `GET /v1/analytics/*` axis. */
@@ -227,6 +229,39 @@ export class StaffPerformanceRowDto {
     dto.assigneeName = row.assigneeName;
     dto.orderCount = row.orderCount;
     dto.collectedMinor = row.collectedMinor;
+    return dto;
+  }
+}
+
+/** One vendor's sales in the window. */
+export class VendorPerformanceRowDto {
+  @ApiProperty({ format: "uuid", description: "The vendor's warehouse id." }) vendorId!: string;
+  @ApiProperty({ example: "Nour Crafts" }) vendorName!: string;
+  @ApiProperty({ example: 12, description: "Distinct orders with this vendor's lines." })
+  orderCount!: number;
+  @ApiProperty({ example: 30 }) unitsSold!: number;
+  @ApiProperty({ example: 450000, description: "Sales value, integer minor units." })
+  revenueMinor!: number;
+
+  static from(row: VendorPerformanceRow): VendorPerformanceRowDto {
+    const dto = new VendorPerformanceRowDto();
+    dto.vendorId = row.vendorId;
+    dto.vendorName = row.vendorName;
+    dto.orderCount = row.orderCount;
+    dto.unitsSold = row.unitsSold;
+    dto.revenueMinor = row.revenueMinor;
+    return dto;
+  }
+}
+
+/** Vendors sales summary (`GET /v1/analytics/vendors`), revenue-sorted, zero-sales included. */
+export class VendorsSummaryDto {
+  @ApiProperty({ type: [VendorPerformanceRowDto] })
+  rows!: VendorPerformanceRowDto[];
+
+  static from(view: VendorsSummary): VendorsSummaryDto {
+    const dto = new VendorsSummaryDto();
+    dto.rows = view.rows.map(VendorPerformanceRowDto.from);
     return dto;
   }
 }

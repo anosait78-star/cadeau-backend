@@ -22,6 +22,9 @@ const ORDER = "33333333-3333-3333-3333-333333333333";
 const CANCEL_REASON = "44444444-4444-4444-4444-444444444444";
 const CUSTOMER = "44444444-4444-4444-4444-444444444444";
 
+/** The employee who keyed the fixture order in. */
+const STAFF = "44444444-4444-4444-4444-444444444444";
+
 function principal(overrides: Partial<RequestPrincipal> = {}): RequestPrincipal {
   return { userId: USER, sessionId: "s", companyId: COMPANY, ...overrides };
 }
@@ -49,6 +52,8 @@ function order(extra: Partial<OrderView> = {}): OrderView {
     collectedAmount: 0,
     paymentStatus: "unpaid",
     salesChannel: null,
+    createdById: STAFF,
+    source: "staff",
     statusChangedAt: "2026-01-01T00:00:00.000Z",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -110,6 +115,7 @@ function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
     listVendorGroupsForWarehouse: vi.fn().mockResolvedValue([]),
     findVendorGroupById: vi.fn().mockResolvedValue(null),
     updateVendorGroupStatus: vi.fn().mockResolvedValue(null),
+    creatorNames: vi.fn().mockResolvedValue({ [STAFF]: "Mona Staff" }),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const events = { publish: vi.fn().mockResolvedValue(undefined), subscribe: vi.fn() };
@@ -140,6 +146,62 @@ describe("OrdersService", () => {
     await expect(h.service.list(principal({ companyId: null }), {})).rejects.toBeInstanceOf(
       AppException,
     );
+  });
+
+  describe("who entered the order (createdBy)", () => {
+    const manager = { features: ["orders"], permissions: ["orders.assign", "orders.view_creator"] };
+    const agent = { features: ["orders"], permissions: ["orders.assign"] };
+
+    it("shows the employee's name to a manager, on the detail view", async () => {
+      h.access.resolve.mockResolvedValue(manager);
+      const view = await h.service.getOne(principal(), ORDER);
+      expect(view.createdBy).toEqual({ id: STAFF, name: "Mona Staff" });
+      expect(h.repo.creatorNames).toHaveBeenCalledWith(COMPANY, [STAFF]);
+    });
+
+    it("shows it on every list row too, resolving names in one read", async () => {
+      h.access.resolve.mockResolvedValue(manager);
+      h.repo.list.mockResolvedValueOnce({
+        ...emptyPage(),
+        data: [
+          order(),
+          order({ id: "o2" }),
+          order({ id: "o3", createdById: null, source: "unknown" }),
+        ],
+      });
+      const page = await h.service.list(principal(), {});
+      expect(page.data.map((o) => o.createdBy)).toEqual([
+        { id: STAFF, name: "Mona Staff" },
+        { id: STAFF, name: "Mona Staff" },
+        null,
+      ]);
+      expect(h.repo.creatorNames).toHaveBeenCalledTimes(1);
+      expect(h.repo.creatorNames).toHaveBeenCalledWith(COMPANY, [STAFF]);
+    });
+
+    it("never names anyone for a storefront order — it was not keyed in by staff", async () => {
+      h.access.resolve.mockResolvedValue(manager);
+      h.repo.findById.mockResolvedValueOnce(
+        order({ source: "storefront", salesChannel: "storefront" }),
+      );
+      const view = await h.service.getOne(principal(), ORDER);
+      expect(view.createdBy).toBeNull();
+      expect(view.source).toBe("storefront");
+    });
+
+    it("hides it entirely from a caller without orders.view_creator", async () => {
+      h.access.resolve.mockResolvedValue(agent);
+      const view = await h.service.getOne(principal(), ORDER);
+      expect(view).not.toHaveProperty("createdBy");
+      expect(h.repo.creatorNames).not.toHaveBeenCalled();
+    });
+
+    it("falls back to null when the creator is no longer a member", async () => {
+      h.access.resolve.mockResolvedValue(manager);
+      h.repo.creatorNames.mockResolvedValueOnce({});
+      const view = await h.service.getOne(principal(), ORDER);
+      expect(view.createdBy).toEqual({ id: STAFF, name: null });
+    });
   });
 
   describe("create", () => {

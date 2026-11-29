@@ -587,6 +587,7 @@ describe("CustomersRepository — EPIC-11 list & order history", () => {
         collectedAmount: 0n,
         createdAt: CREATED,
         review: null,
+        items: [],
       },
     ]);
     const page = await repo.listCustomerOrders(COMPANY, "c1", undefined, undefined);
@@ -599,6 +600,45 @@ describe("CustomersRepository — EPIC-11 list & order history", () => {
 
     models.customer.findFirst.mockResolvedValue(null);
     expect(await repo.listCustomerOrders(COMPANY, "missing", undefined, undefined)).toBeNull();
+  });
+
+  it("returns each order's line items with quantity, unit price and line total", async () => {
+    const { repo, models } = makeRepo();
+    models.customer.findFirst.mockResolvedValue({ id: "c1" });
+    models.order.findMany.mockResolvedValue([
+      {
+        id: "o1",
+        orderNumber: 1042n,
+        status: "delivered",
+        subtotal: 32000n,
+        shippingFee: 5000n,
+        discount: 2000n,
+        total: 35000n,
+        collectedAmount: 35000n,
+        createdAt: CREATED,
+        review: null,
+        items: [
+          { id: "i1", nameSnapshot: "Mug — Red", quantity: 2n, price: 10000n },
+          { id: "i2", nameSnapshot: "Card", quantity: 1n, price: 12000n },
+        ],
+      },
+    ]);
+    const page = await repo.listCustomerOrders(COMPANY, "c1", undefined, undefined);
+    expect(page?.data[0]).toMatchObject({
+      subtotal: 32000,
+      shippingFee: 5000,
+      discount: 2000,
+      total: 35000,
+      items: [
+        { id: "i1", name: "Mug — Red", quantity: 2, unitPrice: 10000, lineTotal: 20000 },
+        { id: "i2", name: "Card", quantity: 1, unitPrice: 12000, lineTotal: 12000 },
+      ],
+    });
+    // Only this tenant's lines, never the frozen cost (COGS is internal).
+    const select = (models.order.findMany.mock.calls[0]?.[0] as { select: { items: unknown } })
+      .select.items as { where: unknown; select: object };
+    expect(select.where).toEqual({ companyId: COMPANY });
+    expect(select.select).not.toHaveProperty("costSnapshot");
   });
 
   it("includes the order's review summary, with the average computed from it", async () => {
@@ -620,6 +660,7 @@ describe("CustomersRepository — EPIC-11 list & order history", () => {
           shippingRating: 3,
           createdAt: CREATED,
         },
+        items: [],
       },
     ]);
     const page = await repo.listCustomerOrders(COMPANY, "c1", undefined, undefined);

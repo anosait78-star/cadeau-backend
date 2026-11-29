@@ -189,6 +189,31 @@ export interface StaffSummary {
   readonly rows: readonly StaffPerformanceRow[];
 }
 
+/**
+ * One vendor's sales in the window. A vendor is a warehouse with a vendor
+ * account or a storefront vendor mapping (the same rule vendor payouts use);
+ * its sales are the order lines routed to that warehouse. Cancelled/returned
+ * orders never count — the same rule as product revenue.
+ */
+export interface VendorPerformanceRow {
+  /** The vendor's warehouse id. */
+  readonly vendorId: string;
+  readonly vendorName: string;
+  /** Distinct orders with at least one of this vendor's lines. */
+  readonly orderCount: number;
+  readonly unitsSold: number;
+  /** Store sell value of those lines, integer minor units. */
+  readonly revenueMinor: number;
+}
+
+/**
+ * Every vendor's sales in the window, zero-sales vendors included (so the
+ * "lowest sellers" ranking is honest), sorted by revenue, highest first.
+ */
+export interface VendorsSummary {
+  readonly rows: readonly VendorPerformanceRow[];
+}
+
 /** Profitability facts for one period (current or comparison). */
 export interface ProfitabilityPeriodFacts {
   readonly collectedMinor: number;

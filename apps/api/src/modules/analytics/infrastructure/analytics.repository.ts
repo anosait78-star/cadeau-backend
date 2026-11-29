@@ -11,6 +11,7 @@ import type {
   ProfitabilityPointFacts,
   SparklinePoint,
   StaffPerformanceRow,
+  VendorPerformanceRow,
 } from "../domain/analytics.entity";
 import { precedingWindow } from "../domain/analytics-query";
 import { ANALYTICS_PRISMA_CLIENT } from "./prisma-client.provider";
@@ -58,6 +59,14 @@ interface ProfitabilityBucketRow {
   readonly collected_minor: bigint | null;
   readonly cogs_minor: bigint | null;
   readonly expenses_minor: bigint | null;
+}
+
+interface VendorRow {
+  readonly warehouse_id: string;
+  readonly vendor_name: string;
+  readonly order_count: bigint;
+  readonly units_sold: bigint | null;
+  readonly revenue_minor: bigint | null;
 }
 
 interface StaffRow {
@@ -264,6 +273,55 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
         assigneeName: row.assignee_name ?? "Unassigned",
         orderCount: Number(row.order_count),
         collectedMinor: Number(row.collected_minor ?? 0n),
+      }));
+    });
+  }
+
+  /**
+   * Every vendor's sales in the window (see {@link VendorPerformanceRow}).
+   * Starts from the vendor warehouses and LEFT JOINs their order lines, so a
+   * vendor that sold nothing still appears (at zero) — needed for an honest
+   * "lowest sellers" ranking. Lines are windowed on their own `created_at`
+   * and voided orders excluded, exactly like {@link getProductPerformance}.
+   */
+  async getVendorPerformance(
+    companyId: string,
+    window: Window,
+  ): Promise<readonly VendorPerformanceRow[]> {
+    return this.tenantTx(companyId, async (tx) => {
+      const rows = await tx.$queryRaw<VendorRow[]>`
+        SELECT w.id AS warehouse_id,
+               w.name AS vendor_name,
+               count(DISTINCT oi.order_id)::bigint AS order_count,
+               coalesce(sum(oi.quantity), 0)::bigint AS units_sold,
+               coalesce(sum(oi.price * oi.quantity), 0)::bigint AS revenue_minor
+          FROM public.warehouses w
+          LEFT JOIN (
+                public.order_items oi
+                JOIN public.orders o
+                  ON o.id = oi.order_id
+                 AND o.status NOT IN (${Prisma.join(VOID_ORDER_STATUSES)})
+               )
+            ON oi.warehouse_id = w.id
+           AND oi.company_id = w.company_id
+           AND oi.created_at BETWEEN ${window.from} AND ${window.to}
+         WHERE w.company_id = ${companyId}::uuid
+           AND (
+                 EXISTS (SELECT 1 FROM public.company_members m WHERE m.warehouse_id = w.id)
+              OR EXISTS (
+                   SELECT 1 FROM public.storefront_connection_vendor_warehouses s
+                    WHERE s.warehouse_id = w.id
+                 )
+               )
+         GROUP BY w.id, w.name
+         ORDER BY revenue_minor DESC, w.name ASC`;
+
+      return rows.map((row) => ({
+        vendorId: row.warehouse_id,
+        vendorName: row.vendor_name,
+        orderCount: Number(row.order_count),
+        unitsSold: Number(row.units_sold ?? 0n),
+        revenueMinor: Number(row.revenue_minor ?? 0n),
       }));
     });
   }

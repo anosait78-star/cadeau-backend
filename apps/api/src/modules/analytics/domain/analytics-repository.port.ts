@@ -7,6 +7,7 @@ import type {
   ProfitabilityPeriodFacts,
   ProfitabilityPointFacts,
   StaffPerformanceRow,
+  VendorPerformanceRow,
 } from "./analytics.entity";
 
 /** A validated `[from, to]` window. */
@@ -40,6 +41,8 @@ export interface AnalyticsRepositoryPort {
   getInventoryFacts(companyId: string, window: Window): Promise<InventoryRawFacts>;
 
   getStaffPerformance(companyId: string, window: Window): Promise<readonly StaffPerformanceRow[]>;
+
+  getVendorPerformance(companyId: string, window: Window): Promise<readonly VendorPerformanceRow[]>;
 
   getProfitabilityFacts(companyId: string, window: Window): Promise<ProfitabilityPeriodFacts>;
 

@@ -499,7 +499,6 @@ describe("ProductsRepository — listForWarehouse", () => {
         id: "p1",
         name: "Mug",
         imageUrl: null,
-        priceMinor: 1800,
         wholesaleCostMinor: 900,
         availableQuantity: 8,
       },
@@ -507,11 +506,15 @@ describe("ProductsRepository — listForWarehouse", () => {
         id: "p2",
         name: "Plate",
         imageUrl: null,
-        priceMinor: 500,
         wholesaleCostMinor: null,
         availableQuantity: 0,
       },
     ]);
+    // The store's selling price must never reach a vendor — not even be read.
+    expect(JSON.stringify(models.product.findMany.mock.calls[0]?.[0])).not.toContain(
+      "sellingPriceMinor",
+    );
+    for (const row of products) expect(row).not.toHaveProperty("priceMinor");
     expect(models.product.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
