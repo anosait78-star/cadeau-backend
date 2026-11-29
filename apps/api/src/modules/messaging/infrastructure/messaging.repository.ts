@@ -6,6 +6,7 @@ import {
   InvalidCursorError,
   Prisma,
   setTenantContext,
+  setUserContext,
   type CursorValues,
   type KeysetPage,
   type PrismaClient,
@@ -325,14 +326,42 @@ export class MessagingRepository implements MessagingRepositoryPort {
   async markRead(actor: WriteActor, threadId: string): Promise<{ lastReadAt: string }> {
     const now = new Date();
     const row = await this.tenantTx(actor.companyId, (tx) =>
-      tx.messageRead.upsert({
-        where: { threadId_profileId: { threadId, profileId: actor.actorId } },
-        create: { companyId: actor.companyId, threadId, profileId: actor.actorId, lastReadAt: now },
-        update: { lastReadAt: now },
-        select: { lastReadAt: true },
-      }),
+      this.asReader(tx, actor.actorId, () =>
+        tx.messageRead.upsert({
+          where: { threadId_profileId: { threadId, profileId: actor.actorId } },
+          create: {
+            companyId: actor.companyId,
+            threadId,
+            profileId: actor.actorId,
+            lastReadAt: now,
+          },
+          update: { lastReadAt: now },
+          select: { lastReadAt: true },
+        }),
+      ),
     );
     return { lastReadAt: row.lastReadAt.toISOString() };
+  }
+
+  /**
+   * Runs `fn` with `app.user_id` bound to `userId`, then unbinds it.
+   *
+   * `message_reads` is RLS-scoped to your OWN cursor
+   * (`profile_id = app.current_user_id()`): in a tenant-only transaction a
+   * write is refused ("new row violates row-level security policy" — the
+   * 2026-11-28 production 500s on POST /threads/:id/read) and a read sees no
+   * rows, so every thread counted as fully unread. The binding is dropped
+   * again straight after, because the rest of a thread read may join
+   * `profiles`, whose RLS hides other members once a user is bound.
+   */
+  private async asReader<T>(tx: Tx, userId: string, fn: () => Promise<T>): Promise<T> {
+    await setUserContext(tx, userId);
+    try {
+      return await fn();
+    } finally {
+      // `app.current_user_id()` maps '' to NULL, i.e. unbound again.
+      await tx.$queryRaw`SELECT set_config('app.user_id', '', true)`;
+    }
   }
 
   // ---- attachments (M17.3) ---------------------------------------------------
@@ -522,10 +551,12 @@ export class MessagingRepository implements MessagingRepositoryPort {
     if (threads.length === 0) return counts;
 
     const threadIds = threads.map((t) => t.id);
-    const reads = await tx.messageRead.findMany({
-      where: { threadId: { in: threadIds }, profileId: viewerProfileId },
-      select: { threadId: true, lastReadAt: true },
-    });
+    const reads = await this.asReader(tx, viewerProfileId, () =>
+      tx.messageRead.findMany({
+        where: { threadId: { in: threadIds }, profileId: viewerProfileId },
+        select: { threadId: true, lastReadAt: true },
+      }),
+    );
     const readAt = new Map(reads.map((r) => [r.threadId, r.lastReadAt]));
 
     const grouped = await tx.message.groupBy({
