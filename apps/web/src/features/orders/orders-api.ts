@@ -295,6 +295,15 @@ export function transitionOrder(
   return apiFetch<OrderDetail>(`/orders/${id}/status`, { method: "POST", body });
 }
 
+/**
+ * `DELETE /v1/orders/{id}` — permanently deletes an order marked as a test
+ * (`orders.delete_test`). 422 for any other status; 409 while a shipment,
+ * invoice, refund or vendor-ledger line still points at it.
+ */
+export function deleteTestOrder(id: string): Promise<void> {
+  return apiFetch<void>(`/orders/${id}`, { method: "DELETE" });
+}
+
 /** `POST /v1/orders/{id}/assign` — assign (or unassign) an order. */
 export function assignOrder(id: string, assigneeId: string | null): Promise<OrderDetail> {
   return apiFetch<OrderDetail>(`/orders/${id}/assign`, { method: "POST", body: { assigneeId } });

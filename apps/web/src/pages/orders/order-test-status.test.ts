@@ -14,11 +14,13 @@ describe("the test order status", () => {
     expect(ORDER_STATUSES).toContain("test");
   });
 
-  it("can be chosen from exactly the states that can still be cancelled", () => {
+  it("can be chosen from the states that can still be cancelled, and from cancelled itself", () => {
     for (const status of ORDER_STATUSES) {
-      expect(TRANSITIONS[status].includes("test")).toBe(TRANSITIONS[status].includes("cancelled"));
+      const expected = TRANSITIONS[status].includes("cancelled") || status === "cancelled";
+      expect(TRANSITIONS[status].includes("test")).toBe(expected);
     }
     expect(TRANSITIONS.shipped).not.toContain("test");
+    expect(TRANSITIONS.cancelled).toEqual(["test"]);
   });
 
   it("is terminal", () => {

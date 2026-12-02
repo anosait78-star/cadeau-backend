@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -17,6 +18,7 @@ import {
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -249,6 +251,24 @@ export class OrdersController {
       ...(body.note !== undefined ? { note: body.note } : {}),
     });
     return OrderDto.fromDetail(await this.service.withCreator(principal, order));
+  }
+
+  @Delete(":orderId")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  // Irreversible, so its own permission — not `orders.manage` (2026-12-02).
+  @RequireCapability({ feature: ORDERS_FEATURE, permission: "orders.delete_test" })
+  @ApiOperation({
+    summary: "Permanently delete an order marked as a test",
+    description:
+      "422 unless the order's status is `test`; 409 while a shipment, invoice, refund or vendor-ledger line still points at it.",
+    operationId: "deleteTestOrder",
+  })
+  @ApiNoContentResponse({ description: "Deleted." })
+  async deleteTest(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+  ): Promise<void> {
+    await this.service.deleteTestOrder(principal, orderId);
   }
 
   @Post(":orderId/assign")

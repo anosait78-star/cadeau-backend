@@ -73,6 +73,7 @@ function makeHarness(): Harness {
     getOne: vi.fn().mockResolvedValue(order()),
     // Pass-through: the creator decoration itself is covered in the service tests.
     withCreator: vi.fn((_p: unknown, view: unknown) => Promise.resolve(view)),
+    deleteTestOrder: vi.fn().mockResolvedValue(undefined),
     create: vi.fn().mockResolvedValue({ order: order(), replayed: false }),
     update: vi.fn().mockResolvedValue(order()),
     transition: vi.fn().mockResolvedValue(order({ status: "processing" })),
@@ -172,6 +173,21 @@ describe("OrdersController", () => {
       ORDER,
       expect.objectContaining({ toStatus: "processing" }),
     );
+  });
+
+  it("deletes a test order and answers 204", async () => {
+    await expect(h.controller.deleteTest(principal, ORDER)).resolves.toBeUndefined();
+    expect(h.service.deleteTestOrder).toHaveBeenCalledWith(principal, ORDER);
+    expect(Reflect.getMetadata("__httpCode__", OrdersController.prototype.deleteTest)).toBe(204);
+  });
+
+  it("gates the delete on orders.delete_test, not plain orders.manage", () => {
+    const handler = OrdersController.prototype.deleteTest;
+    const meta = Reflect.getMetadataKeys(handler).map((key) =>
+      JSON.stringify(Reflect.getMetadata(key, handler) ?? null),
+    );
+    expect(meta.some((m) => m.includes("orders.delete_test"))).toBe(true);
+    expect(meta.some((m) => m.includes("orders.manage"))).toBe(false);
   });
 
   it("assigns an order", async () => {

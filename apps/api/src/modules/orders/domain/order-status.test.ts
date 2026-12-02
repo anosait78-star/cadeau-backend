@@ -26,15 +26,16 @@ describe("the test status (an order used to try the system out)", () => {
     }
   });
 
+  it("can also be reached from cancelled — a cancelled order that was only ever a test", () => {
+    expect(canTransition("cancelled", "test")).toBe(true);
+    // …and nothing else leaves cancelled: it stays terminal for real states.
+    expect(nextStates("cancelled")).toEqual(["test"]);
+    // Stock was already released at cancellation.
+    expect(stockEffectOf("cancelled", "test")).toBe("none");
+  });
+
   it("cannot be reached once the order has shipped, so nothing real is undone", () => {
-    for (const from of [
-      "shipped",
-      "delivered",
-      "completed",
-      "returned",
-      "cancelled",
-      "exchanged",
-    ] as const) {
+    for (const from of ["shipped", "delivered", "completed", "returned", "exchanged"] as const) {
       expect(canTransition(from, "test")).toBe(false);
     }
   });
@@ -82,8 +83,9 @@ describe("order state machine", () => {
     expect(canTransition("new", "completed")).toBe(false);
   });
 
-  it("treats cancelled and exchanged as terminal", () => {
-    expect(nextStates("cancelled")).toHaveLength(0);
+  it("treats exchanged as terminal, and cancelled as terminal for every real state", () => {
+    // Cancelled may only be re-labelled a test (2026-12-02), never revived.
+    expect(nextStates("cancelled")).toEqual(["test"]);
     expect(nextStates("exchanged")).toHaveLength(0);
   });
 

@@ -125,3 +125,26 @@ export class InvalidMergeError extends Error {
     this.name = "InvalidMergeError";
   }
 }
+
+/** Only an order in the `test` status may be deleted (2026-12-02). */
+export class OrderNotTestError extends Error {
+  constructor(readonly field: "status" = "status") {
+    super("Only an order marked as a test can be deleted.");
+    this.name = "OrderNotTestError";
+  }
+}
+
+/** What still points at an order and keeps it from being deleted. */
+export type OrderDeleteBlocker = "shipment" | "invoice" | "refund" | "vendor_ledger";
+
+/**
+ * A test order something real still points at — a carrier shipment, an
+ * invoice, a refund, a vendor-ledger line. Never deleted along with the order:
+ * a shipment may be live at the carrier. Undo that first.
+ */
+export class OrderHasDependentsError extends Error {
+  constructor(readonly blocker: OrderDeleteBlocker) {
+    super(`This order still has a ${blocker.replace("_", " ")}; remove or cancel it first.`);
+    this.name = "OrderHasDependentsError";
+  }
+}

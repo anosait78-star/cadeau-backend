@@ -20,7 +20,7 @@ export const TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> 
   delivered: ["completed", "returned", "exchanged"],
   completed: ["returned", "exchanged"],
   postponed: ["new", "confirming", "processing", "ready", "cancelled", "test"],
-  cancelled: [],
+  cancelled: ["test"],
   returned: ["exchanged"],
   exchanged: [],
   test: [],

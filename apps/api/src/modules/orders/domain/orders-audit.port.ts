@@ -13,6 +13,8 @@ export interface OrdersAuditRecord {
     | "order.status_changed"
     | "order.assigned"
     | "order.payment_collected"
+    /** 2026-12-02 — a `test` order was permanently deleted. */
+    | "order.deleted"
     /** Vendor Accounts, Phase 3 — a vendor advanced their own group's status. */
     | "order_vendor_group.status_changed";
   readonly entityType: "order" | "order_vendor_group";

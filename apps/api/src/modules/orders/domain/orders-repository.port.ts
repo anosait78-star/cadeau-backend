@@ -129,6 +129,15 @@ export interface OrdersRepositoryPort {
   creatorNames(companyId: string, userIds: readonly string[]): Promise<Record<string, string>>;
 
   /**
+   * Permanently deletes an order that is a `test` (2026-12-02), under the
+   * order's row lock: its lines, status history, review, vendor groups and
+   * message links go with it (ON DELETE CASCADE). Refuses — never cascades —
+   * while a shipment, invoice, refund or vendor-ledger line still points at
+   * it. Recomputes the customer's KPIs. `false` when no such order exists.
+   */
+  deleteTestOrder(actor: WriteActor, id: string): Promise<boolean>;
+
+  /**
    * Each order's number within its own calendar month (Africa/Cairo), for the
    * orders board's `50/5` label and nowhere else: the company's 50th order,
    * the 5th of its month.

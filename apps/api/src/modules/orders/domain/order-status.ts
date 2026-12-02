@@ -70,7 +70,7 @@ export type SalesChannel = (typeof SALES_CHANNELS)[number];
 /**
  * The default legal transitions. A `from` state maps to the set of `to` states
  * it may move to; a state absent from a `from`'s set is illegal (→ `422`).
- * `cancelled`, `exchanged` and `test` are terminal (empty sets).
+ * `exchanged` and `test` are terminal; `cancelled` only leads to `test`.
  */
 const TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   // `test` is reachable from exactly the states `cancelled` is: before
@@ -84,7 +84,9 @@ const TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   delivered: ["completed", "returned", "exchanged"],
   completed: ["returned", "exchanged"],
   postponed: ["new", "confirming", "processing", "ready", "cancelled", "test"],
-  cancelled: [],
+  // A cancelled order can still be marked a test after the fact (2026-12-02):
+  // stock was released at cancellation, so this moves nothing.
+  cancelled: ["test"],
   returned: ["exchanged"],
   exchanged: [],
   test: [],

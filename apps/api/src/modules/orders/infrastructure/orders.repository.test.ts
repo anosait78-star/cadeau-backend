@@ -7,6 +7,8 @@ import {
   OrderItemsLockedError,
   PaymentStatusMismatchError,
   ReasonRequiredError,
+  OrderHasDependentsError,
+  OrderNotTestError,
 } from "../domain/orders.errors";
 import { orderSource, OrdersRepository } from "./orders.repository";
 
@@ -70,6 +72,7 @@ function makeRepo() {
       create: vi.fn().mockResolvedValue({ id: "o1" }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      delete: vi.fn().mockResolvedValue({ id: "o1" }),
       groupBy: vi.fn().mockResolvedValue([{ status: "new", _count: { _all: 3 } }]),
       aggregate: vi.fn().mockResolvedValue({
         _count: { _all: 1 },
@@ -137,7 +140,12 @@ function makeRepo() {
     vendorLedgerEntry: {
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
       findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
     },
+    // What may still point at an order a delete must not orphan.
+    shipment: { count: vi.fn().mockResolvedValue(0) },
+    invoice: { count: vi.fn().mockResolvedValue(0) },
+    refund: { count: vi.fn().mockResolvedValue(0) },
   };
   const queryRaw = vi.fn((strings: TemplateStringsArray) => {
     const sql = strings.join(" ");
@@ -211,6 +219,52 @@ describe("OrdersRepository — creatorNames", () => {
     expect(await repo.creatorNames(COMPANY, [])).toEqual({});
     expect(models.companyMember.findMany).not.toHaveBeenCalled();
   });
+});
+
+describe("OrdersRepository — deleteTestOrder", () => {
+  it("locks the order, deletes it, and recomputes the customer's KPIs", async () => {
+    const { repo, models, queryRaw, lock } = makeRepo();
+    lock.status = "test";
+    expect(await repo.deleteTestOrder(actor, "o1")).toBe(true);
+    const lockSql = queryRaw.mock.calls
+      .map(([s]) => (s as TemplateStringsArray).join(" "))
+      .find((sql) => sql.includes("FROM public.orders"));
+    expect(lockSql).toContain("FOR UPDATE");
+    expect(models.order.delete).toHaveBeenCalledWith({ where: { id: "o1" } });
+    expect(models.customer.updateMany).toHaveBeenCalled();
+  });
+
+  it("returns false for an order not in this company", async () => {
+    const { repo, models, lock } = makeRepo();
+    lock.missing = true;
+    expect(await repo.deleteTestOrder(actor, "o1")).toBe(false);
+    expect(models.order.delete).not.toHaveBeenCalled();
+  });
+
+  it("refuses any order that is not a test — re-checked under the lock", async () => {
+    const { repo, models, lock } = makeRepo();
+    lock.status = "cancelled";
+    await expect(repo.deleteTestOrder(actor, "o1")).rejects.toBeInstanceOf(OrderNotTestError);
+    expect(models.order.delete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["shipment", "shipment"],
+    ["invoice", "invoice"],
+    ["refund", "refund"],
+    ["vendorLedgerEntry", "vendor_ledger"],
+  ] as const)(
+    "refuses while a %s still points at it, naming what blocks",
+    async (model, blocker) => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "test";
+      (models[model] as { count: ReturnType<typeof vi.fn> }).count.mockResolvedValueOnce(1);
+      const error = await repo.deleteTestOrder(actor, "o1").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OrderHasDependentsError);
+      expect((error as OrderHasDependentsError).blocker).toBe(blocker);
+      expect(models.order.delete).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("OrdersRepository — create", () => {

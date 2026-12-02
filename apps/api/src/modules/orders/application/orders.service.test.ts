@@ -13,6 +13,7 @@ import {
   InvalidListCursorError,
   PaymentStatusMismatchError,
   ReasonRequiredError,
+  OrderHasDependentsError,
 } from "../domain/orders.errors";
 import { OrdersService } from "./orders.service";
 
@@ -116,6 +117,7 @@ function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
     findVendorGroupById: vi.fn().mockResolvedValue(null),
     updateVendorGroupStatus: vi.fn().mockResolvedValue(null),
     creatorNames: vi.fn().mockResolvedValue({ [STAFF]: "Mona Staff" }),
+    deleteTestOrder: vi.fn().mockResolvedValue(true),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const events = { publish: vi.fn().mockResolvedValue(undefined), subscribe: vi.fn() };
@@ -146,6 +148,50 @@ describe("OrdersService", () => {
     await expect(h.service.list(principal({ companyId: null }), {})).rejects.toBeInstanceOf(
       AppException,
     );
+  });
+
+  describe("deleteTestOrder", () => {
+    it("deletes a test order and leaves an audit trail naming it", async () => {
+      h.repo.findById.mockResolvedValueOnce(order({ status: "test" }));
+      await h.service.deleteTestOrder(principal(), ORDER);
+      expect(h.repo.deleteTestOrder).toHaveBeenCalledWith(
+        { companyId: COMPANY, actorId: USER },
+        ORDER,
+      );
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "order.deleted",
+          entityType: "order",
+          entityId: ORDER,
+          changes: expect.objectContaining({ orderNumber: 1042, customerName: "Sara" }),
+        }),
+      );
+    });
+
+    it("is a 404 for an unknown order", async () => {
+      h.repo.findById.mockResolvedValueOnce(null);
+      await expect(h.service.deleteTestOrder(principal(), ORDER)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(h.repo.deleteTestOrder).not.toHaveBeenCalled();
+    });
+
+    it("refuses anything but a test order with a 422", async () => {
+      h.repo.findById.mockResolvedValueOnce(order({ status: "cancelled" }));
+      await expect(h.service.deleteTestOrder(principal(), ORDER)).rejects.toMatchObject({
+        status: 422,
+      });
+      expect(h.repo.deleteTestOrder).not.toHaveBeenCalled();
+    });
+
+    it("explains a blocked delete with a 409 naming the blocker", async () => {
+      h.repo.findById.mockResolvedValueOnce(order({ status: "test" }));
+      h.repo.deleteTestOrder.mockRejectedValueOnce(new OrderHasDependentsError("shipment"));
+      await expect(h.service.deleteTestOrder(principal(), ORDER)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(h.audit.record).not.toHaveBeenCalled();
+    });
   });
 
   describe("who entered the order (createdBy)", () => {

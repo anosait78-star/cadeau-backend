@@ -54,6 +54,8 @@ import {
   PaymentStatusMismatchError,
   ReasonRequiredError,
   ReferenceNotFoundError,
+  OrderHasDependentsError,
+  OrderNotTestError,
 } from "../domain/orders.errors";
 
 /** The feature that must be enabled for orders to auto-couple with stock (D2). */
@@ -193,6 +195,40 @@ export class OrdersService {
     if (order === null) throw AppErrors.notFound("Order not found.");
     await this.assertVisible(principal, order);
     return this.withCreator(principal, order);
+  }
+
+  /**
+   * Permanently deletes a `test` order (2026-12-02). Gated by
+   * `orders.delete_test` at the controller. Checks the status up front for
+   * a clear 422 (the repository re-checks it under the row lock), and writes
+   * an audit row carrying the order's number and customer, since the order
+   * itself is gone afterwards.
+   */
+  async deleteTestOrder(principal: RequestPrincipal, id: string): Promise<void> {
+    const companyId = this.requireTenant(principal);
+    const order = await this.repo.findById(companyId, id);
+    if (order === null) throw AppErrors.notFound("Order not found.");
+    await this.assertVisible(principal, order);
+    if (order.status !== "test") throw this.mapError(new OrderNotTestError());
+
+    const deleted = await withErrorMapping(
+      () => this.repo.deleteTestOrder({ companyId, actorId: principal.userId }, id),
+      (error) => this.mapError(error),
+    );
+    if (!deleted) throw AppErrors.notFound("Order not found.");
+
+    await this.audit.record({
+      companyId,
+      actorId: principal.userId,
+      action: "order.deleted",
+      entityType: "order",
+      entityId: id,
+      changes: {
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        total: order.total,
+      },
+    });
   }
 
   async create(
@@ -859,6 +895,19 @@ export class OrdersService {
         error.message,
         [{ field, messages: [error.message] }],
       );
+    }
+    if (error instanceof OrderNotTestError) {
+      return new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        "UNPROCESSABLE_ENTITY",
+        error.message,
+        [{ field: error.field, messages: [error.message] }],
+      );
+    }
+    if (error instanceof OrderHasDependentsError) {
+      return AppErrors.conflict(error.message, [
+        { field: error.blocker, messages: [error.message] },
+      ]);
     }
     if (error instanceof InvalidListCursorError) {
       return AppErrors.badRequest(error.message);

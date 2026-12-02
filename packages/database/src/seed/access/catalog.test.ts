@@ -59,6 +59,13 @@ describe("access catalog integrity", () => {
     );
   });
 
+  it("lets only managers delete a test order for good", () => {
+    const holders = TEMPLATES.filter((t) => t.permissions.includes("orders.delete_test")).map(
+      (t) => t.key,
+    );
+    expect(holders.sort()).toEqual(["manager", "owner", "store_manager"]);
+  });
+
   it("lets managers — and no agent or vendor — see who entered an order", () => {
     const holders = TEMPLATES.filter((t) => t.permissions.includes("orders.view_creator")).map(
       (t) => t.key,

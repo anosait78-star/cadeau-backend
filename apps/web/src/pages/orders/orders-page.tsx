@@ -1,4 +1,5 @@
 import { Download, MoreHorizontal, Plus, Printer, ShoppingCart } from "lucide-react";
+import { DeleteTestOrderButton } from "@/features/orders/delete-test-order-button";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -886,6 +887,21 @@ function OrdersScreen(): ReactNode {
         error={detailData.error}
         onRetry={detailData.reload}
         {...(detailHeader ?? {})}
+        headerExtra={
+          detailHeader === null || detailData.detail === null ? undefined : (
+            <div className="flex flex-col gap-2">
+              {detailHeader.headerExtra}
+              <DeleteTestOrderButton
+                order={detailData.detail}
+                onDeleted={() => {
+                  flash(t("orders.deleteTest.done"));
+                  setSelectedOrder(null);
+                  void reload();
+                }}
+              />
+            </div>
+          )
+        }
       />
 
       {shippingOrder !== null ? (

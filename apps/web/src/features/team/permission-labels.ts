@@ -31,6 +31,10 @@ const SPECIAL_KEYS: Readonly<Record<string, readonly [TranslationKey, Translatio
   ],
   // Added after this table was written (Vendor Accounts), and neither a
   // `.read` nor a `.manage` — without an entry it rendered as its raw key.
+  "orders.delete_test": [
+    "team.permission.orders.deleteTest.name",
+    "team.permission.orders.deleteTest.desc",
+  ],
   "orders.view_creator": [
     "team.permission.orders.viewCreator.name",
     "team.permission.orders.viewCreator.desc",

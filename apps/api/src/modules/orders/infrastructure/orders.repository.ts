@@ -44,6 +44,8 @@ import {
   PaymentStatusMismatchError,
   ReasonRequiredError,
   ReferenceNotFoundError,
+  OrderHasDependentsError,
+  OrderNotTestError,
 } from "../domain/orders.errors";
 import {
   buildVendorAccruals,
@@ -187,6 +189,38 @@ export class OrdersRepository implements OrdersRepositoryPort {
     // customer address it is copied from (2026-09-13).
     @Inject(APP_CONFIG) private readonly config: InjectedAppConfig,
   ) {}
+
+  /** {@link OrdersRepositoryPort.deleteTestOrder}. */
+  async deleteTestOrder(actor: WriteActor, id: string): Promise<boolean> {
+    return this.tenantTx(actor.companyId, async (tx) => {
+      // Same row lock as a transition: a concurrent status change cannot
+      // slip in between the check below and the delete.
+      const locked = await tx.$queryRaw<{ id: string; status: string; customer_id: string }[]>`
+        SELECT id, status, customer_id
+          FROM public.orders
+         WHERE id = ${id}::uuid AND company_id = ${actor.companyId}::uuid
+         FOR UPDATE`;
+      const row = locked[0];
+      if (row === undefined) return false;
+      if (row.status !== "test") throw new OrderNotTestError();
+
+      const where = { companyId: actor.companyId, orderId: id };
+      const [shipments, invoices, refunds, ledger] = await Promise.all([
+        tx.shipment.count({ where }),
+        tx.invoice.count({ where }),
+        tx.refund.count({ where }),
+        tx.vendorLedgerEntry.count({ where }),
+      ]);
+      if (shipments > 0) throw new OrderHasDependentsError("shipment");
+      if (invoices > 0) throw new OrderHasDependentsError("invoice");
+      if (refunds > 0) throw new OrderHasDependentsError("refund");
+      if (ledger > 0) throw new OrderHasDependentsError("vendor_ledger");
+
+      await tx.order.delete({ where: { id } });
+      await this.recomputeCustomerKpis(tx, actor.companyId, row.customer_id);
+      return true;
+    });
+  }
 
   /** {@link OrdersRepositoryPort.creatorNames} — tenant context only, never user-bound. */
   async creatorNames(

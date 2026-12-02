@@ -138,6 +138,15 @@ export const PERMISSIONS: readonly PermissionDef[] = [
     description: "See which team member entered each order",
     feature: "orders",
   },
+  // Deleting a `test` order for good (2026-12-02). Irreversible, so split out
+  // from `orders.manage`: an agent can mark an order a test, only a manager
+  // can erase it. Owner/Manager get it through ALL_PERMISSION_KEYS; Store
+  // Manager is granted it explicitly below.
+  {
+    key: "orders.delete_test",
+    description: "Permanently delete an order marked as a test",
+    feature: "orders",
+  },
   // Posting is split out from `messaging.manage` (EPIC-17) because the two sides
   // of a vendor conversation need different powers. A vendor must be able to
   // write in their own thread, but `messaging.manage` also carries "every
@@ -227,6 +236,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
       "access.read",
       "integrations.manage",
       "orders.view_creator",
+      "orders.delete_test",
       ...perms(["orders", "products", "inventory", "customers", "shipping"], ["read", "manage"]),
       ...perms(["analytics", "finance", "vendor_payouts"], ["read"]),
       ...perms(["messaging"], ["read", "manage"]),
