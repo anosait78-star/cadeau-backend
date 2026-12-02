@@ -63,30 +63,11 @@ export function VendorDetailPage(): ReactNode {
 
 function VendorDetailScreen(): ReactNode {
   const { warehouseId = "" } = useParams<{ warehouseId: string }>();
-  const { t, locale } = useI18n();
-  const { has } = useCapabilities();
-  const canSeePurchases = has({ feature: "vendor_payouts", permission: "vendor_payouts.read" });
-  const canSeeProducts = has({ feature: "products", permission: "products.read" });
-  const [showProducts, setShowProducts] = useState(false);
-
+  const { t } = useI18n();
   const name = useLoad(
     true,
     warehouseId,
     async () => (await listWarehouses()).find((w) => w.id === warehouseId)?.name ?? null,
-  );
-  const balance = useLoad<VendorBalance>(canSeePurchases, warehouseId, () =>
-    getVendorBalance(warehouseId),
-  );
-  const products = useLoad<WarehouseProduct[]>(
-    canSeeProducts,
-    warehouseId,
-    async () => (await listWarehouseProducts(warehouseId)).data,
-  );
-
-  const money = (minor: number): ReactNode => (
-    <span className="tabular-nums" dir="ltr">
-      {formatMoney(minor, locale)}
-    </span>
   );
 
   return (
@@ -103,6 +84,44 @@ function VendorDetailScreen(): ReactNode {
         {name?.kind === "ready" ? (name.value ?? t("vendorDetail.unknown")) : "…"}
       </h1>
 
+      <VendorOverview warehouseId={warehouseId} />
+
+      {name?.kind === "error" ? <ErrorState /> : null}
+    </div>
+  );
+}
+
+/**
+ * A vendor's figures: what we bought from them (paid / pending / owed), how
+ * many products they stock, and the products behind a toggle. Shared by the
+ * vendor page and the panel that opens when a vendor is tapped in the list.
+ * Purchases need `vendor_payouts.read`, products `products.read`; a block the
+ * caller may not see is simply left out.
+ */
+export function VendorOverview({ warehouseId }: { readonly warehouseId: string }): ReactNode {
+  const { t, locale } = useI18n();
+  const { has } = useCapabilities();
+  const canSeePurchases = has({ feature: "vendor_payouts", permission: "vendor_payouts.read" });
+  const canSeeProducts = has({ feature: "products", permission: "products.read" });
+  const [showProducts, setShowProducts] = useState(false);
+
+  const balance = useLoad<VendorBalance>(canSeePurchases, warehouseId, () =>
+    getVendorBalance(warehouseId),
+  );
+  const products = useLoad<WarehouseProduct[]>(
+    canSeeProducts,
+    warehouseId,
+    async () => (await listWarehouseProducts(warehouseId)).data,
+  );
+
+  const money = (minor: number): ReactNode => (
+    <span className="tabular-nums" dir="ltr">
+      {formatMoney(minor, locale)}
+    </span>
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {balance === null ? null : (
           <Card>
@@ -229,8 +248,6 @@ function VendorDetailScreen(): ReactNode {
           ) : null}
         </section>
       ) : null}
-
-      {name?.kind === "error" ? <ErrorState /> : null}
     </div>
   );
 }

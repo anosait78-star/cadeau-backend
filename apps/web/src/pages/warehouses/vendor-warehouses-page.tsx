@@ -32,6 +32,7 @@ import { useIsDesktop } from "@/hooks/use-media-query";
 import { useI18n } from "@/i18n/i18n-provider";
 import { Field, FormActions } from "../inventory/inventory-form-parts";
 import { buildWarehouseColumns } from "../inventory/inventory-warehouse-columns";
+import { VendorOverview } from "./vendor-detail-page";
 
 type WarehouseState =
   | { readonly kind: "loading" }
@@ -250,7 +251,21 @@ function WarehousesTab({
             items={state.kind === "ready" ? state.items : []}
             loading={state.kind === "loading"}
             getRowId={(row) => row.id}
-            renderCard={renderWarehouseDetail}
+            renderCard={(warehouse) => (
+              // The whole card opens the vendor — tap anywhere on it.
+              <button
+                type="button"
+                onClick={() => setSelectedWarehouse(warehouse)}
+                className="flex w-full flex-col gap-1 rounded-xl border border-border bg-card p-4 text-start shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="font-medium text-foreground">{warehouse.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {[warehouse.code, warehouse.address]
+                    .filter((v) => v !== null && v !== "")
+                    .join(" · ") || t("vendorDetail.tapToOpen")}
+                </span>
+              </button>
+            )}
             emptyTitle={emptyTitle}
             hasMore={false}
             onLoadMore={() => {}}
@@ -272,9 +287,26 @@ function WarehousesTab({
           selectedWarehouse === null
             ? []
             : [
+                // What the vendor sold us and stocks comes first — it is what
+                // opening a vendor is for. The warehouse admin sits behind it.
+                {
+                  key: "vendor",
+                  label: t("vendorDetail.tab.overview"),
+                  content: (
+                    <div className="flex flex-col gap-3">
+                      <VendorOverview warehouseId={selectedWarehouse.id} />
+                      <Link
+                        to={`/vendor-warehouses/${selectedWarehouse.id}`}
+                        className="self-start text-sm font-medium text-primary hover:underline"
+                      >
+                        {t("vendorDetail.openPage")}
+                      </Link>
+                    </div>
+                  ),
+                },
                 {
                   key: "details",
-                  label: t("inventory.tab.warehouses"),
+                  label: t("vendorDetail.tab.warehouse"),
                   content: renderWarehouseDetail(selectedWarehouse),
                 },
               ]
