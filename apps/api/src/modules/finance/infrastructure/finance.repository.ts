@@ -90,6 +90,33 @@ import { FINANCE_PRISMA_CLIENT } from "./prisma-client.provider";
 /** A Prisma client or transaction client. */
 type Tx = Prisma.TransactionClient;
 
+/** P&L (2026-12-02): revenue is recognised when an order enters this status. */
+const PNL_RECOGNISE_STATUS = "ready";
+/** …and reversed, with its cost, when it later enters one of these. */
+const PNL_REVERSE_STATUSES = ["cancelled", "returned", "test"];
+/**
+ * An order with no `ready` row in its status history (older data) is still
+ * recognised, at creation, if it is already past `ready` today.
+ */
+const PNL_PAST_READY_STATUSES = [
+  "ready",
+  "shipped",
+  "delivered",
+  "completed",
+  "exchanged",
+  "returned",
+];
+
+/** {@link FinanceRepository.pnlOrderFacts}'s single row. */
+interface PnlOrderFactsRow {
+  readonly goods_in: bigint | null;
+  readonly shipping_in: bigint | null;
+  readonly cost_in: bigint | null;
+  readonly goods_out: bigint | null;
+  readonly shipping_out: bigint | null;
+  readonly cost_out: bigint | null;
+}
+
 /** A decoded keyset cursor: primary sort value + id tie-breaker. */
 interface DecodedCursor {
   readonly p: string;
@@ -1469,7 +1496,8 @@ export class FinanceRepository implements FinanceRepositoryPort {
       const [collected, expenses, poPayments, refunds, shipping, vendorPayouts] = await Promise.all(
         [
           tx.order.aggregate({
-            where: { companyId, updatedAt: range },
+            // A `test` order (one placed to try the system out) is never cash.
+            where: { companyId, updatedAt: range, status: { not: "test" } },
             _sum: { collectedAmount: true },
           }),
           tx.expense.aggregate({
@@ -1553,58 +1581,107 @@ export class FinanceRepository implements FinanceRepositoryPort {
   ): Promise<PnlPeriodView> {
     const range = { gte: new Date(dateFrom), lte: new Date(dateTo) };
 
-    const [revenue, cogsItems, expenses, vendorCost] = await Promise.all([
-      tx.invoice.aggregate({
-        where: { companyId, createdAt: range },
-        _sum: { subtotalMinor: true },
-      }),
-      tx.orderItem.findMany({
-        where: { companyId, order: { createdAt: range } },
-        select: { id: true, costSnapshot: true, quantity: true },
-      }),
+    const [facts, expenses, vendorAdjustments] = await Promise.all([
+      this.pnlOrderFacts(tx, companyId, range.gte, range.lte),
       tx.expense.aggregate({
         where: { companyId, incurredAt: range },
         _sum: { amountMinor: true },
       }),
-      // Vendor payouts decision 15: a vendor line costs the company its
-      // wholesale price, as frozen in the vendor ledger when it was delivered
-      // (net of returns and manual adjustments), dated by the ledger row.
+      // Vendor accruals are already in the order cost above (recognised at
+      // READY, at wholesale). Only manual corrections to what a vendor is owed
+      // are costed separately, by their own date.
       tx.vendorLedgerEntry.aggregate({
-        where: { companyId, createdAt: range },
+        where: { companyId, kind: "adjustment", createdAt: range },
         _sum: { amountMinor: true },
       }),
     ]);
 
-    // A line the vendor ledger already costs must not be costed twice through
-    // its (usually zero, but not always) moving-average snapshot.
-    const vendorCosted = await this.vendorCostedItemIds(
-      tx,
-      companyId,
-      cogsItems.map((item) => item.id),
-    );
-    const revenueMinor = Number(revenue._sum.subtotalMinor ?? 0n);
-    const ownCogs = cogsItems
-      .filter((item) => !vendorCosted.has(item.id))
-      .reduce((sum, item) => sum + item.costSnapshot * item.quantity, 0n);
-    const cogsMinor = Number(ownCogs + (vendorCost._sum.amountMinor ?? 0n));
-    const expensesMinor = Number(expenses._sum.amountMinor ?? 0n);
-    const netIncomeMinor = revenueMinor - cogsMinor - expensesMinor;
+    const n = (value: bigint | null | undefined): number => Number(value ?? 0n);
+    const revenueMinor = n(facts?.goods_in) - n(facts?.goods_out);
+    const shippingRevenueMinor = n(facts?.shipping_in) - n(facts?.shipping_out);
+    const reversalsMinor = n(facts?.goods_out) + n(facts?.shipping_out);
+    const cogsMinor =
+      n(facts?.cost_in) - n(facts?.cost_out) + n(vendorAdjustments._sum.amountMinor);
+    const expensesMinor = n(expenses._sum.amountMinor);
+    const netIncomeMinor = revenueMinor + shippingRevenueMinor - cogsMinor - expensesMinor;
 
-    return { revenueMinor, cogsMinor, expensesMinor, netIncomeMinor };
+    return {
+      revenueMinor,
+      shippingRevenueMinor,
+      reversalsMinor,
+      cogsMinor,
+      expensesMinor,
+      netIncomeMinor,
+    };
   }
 
-  /** Which of these order lines accrued to a vendor (and so are costed by the vendor ledger). */
-  private async vendorCostedItemIds(
+  /**
+   * The period's order facts for the P&L, in one read.
+   *
+   * An order is RECOGNISED when it first enters `ready` (from the status
+   * history; an older order already past `ready` with no history row falls
+   * back to its creation date). It is REVERSED when, after that, it first
+   * enters `cancelled`, `returned` or `test` — revenue and cost together,
+   * in the reversal's own period. Goods = subtotal − discount + gift wrap;
+   * shipping is kept apart. A line in a vendor warehouse costs its wholesale
+   * price (frozen by the vendor ledger when it exists, else the variant's
+   * current one); every other line costs its frozen `cost_snapshot`.
+   */
+  private async pnlOrderFacts(
     tx: Tx,
     companyId: string,
-    itemIds: readonly string[],
-  ): Promise<ReadonlySet<string>> {
-    if (itemIds.length === 0) return new Set();
-    const rows = await tx.vendorLedgerEntry.findMany({
-      where: { companyId, kind: "accrual", orderItemId: { in: [...itemIds] } },
-      select: { orderItemId: true },
-    });
-    return new Set(rows.flatMap((row) => (row.orderItemId === null ? [] : [row.orderItemId])));
+    from: Date,
+    to: Date,
+  ): Promise<PnlOrderFactsRow | undefined> {
+    const rows = await tx.$queryRaw<PnlOrderFactsRow[]>`
+      WITH recognised AS (
+        SELECT o.id,
+               (o.subtotal - o.discount + o.gift_wrap_fee_minor) AS goods,
+               o.shipping_fee AS shipping,
+               COALESCE(
+                 (SELECT min(a.created_at) FROM public.order_activities a
+                   WHERE a.order_id = o.id AND a.kind = 'status_changed'
+                     AND a.to_value = ${PNL_RECOGNISE_STATUS}),
+                 CASE WHEN o.status IN (${Prisma.join(PNL_PAST_READY_STATUSES)})
+                      THEN o.created_at END
+               ) AS ready_at
+          FROM public.orders o
+         WHERE o.company_id = ${companyId}::uuid
+           AND o.created_at <= ${to}
+      ),
+      facts AS (
+        SELECT r.goods, r.shipping, r.ready_at,
+               (SELECT min(a.created_at) FROM public.order_activities a
+                 WHERE a.order_id = r.id AND a.kind = 'status_changed'
+                   AND a.to_value IN (${Prisma.join(PNL_REVERSE_STATUSES)})
+                   AND a.created_at >= r.ready_at) AS undone_at,
+               (SELECT COALESCE(sum(
+                         CASE WHEN EXISTS (
+                                SELECT 1 FROM public.company_members m
+                                 WHERE m.warehouse_id = oi.warehouse_id)
+                              OR EXISTS (
+                                SELECT 1 FROM public.storefront_connection_vendor_warehouses s
+                                 WHERE s.warehouse_id = oi.warehouse_id)
+                              THEN COALESCE(
+                                (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
+                                  WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
+                                  LIMIT 1),
+                                pv.wholesale_cost_minor, 0)
+                              ELSE oi.cost_snapshot END * oi.quantity), 0)
+                  FROM public.order_items oi
+                  JOIN public.product_variants pv ON pv.id = oi.variant_id
+                 WHERE oi.order_id = r.id) AS cost
+          FROM recognised r
+         WHERE r.ready_at IS NOT NULL
+      )
+      SELECT sum(goods)    FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS goods_in,
+             sum(shipping) FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS shipping_in,
+             sum(cost)     FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS cost_in,
+             sum(goods)    FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS goods_out,
+             sum(shipping) FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS shipping_out,
+             sum(cost)     FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS cost_out
+        FROM facts`;
+    return rows[0];
   }
 
   // ---- internals: period-close guard (D4) -------------------------------------

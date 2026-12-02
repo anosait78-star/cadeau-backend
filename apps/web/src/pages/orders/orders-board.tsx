@@ -44,6 +44,7 @@ const STATUS_COLOR: Readonly<Record<OrderStatus, string>> = {
   cancelled: "var(--status-cancelled)",
   returned: "var(--status-returned)",
   exchanged: "var(--status-exchanged)",
+  test: "var(--status-test)",
 };
 
 /**

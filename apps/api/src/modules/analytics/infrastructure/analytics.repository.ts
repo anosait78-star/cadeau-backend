@@ -28,9 +28,26 @@ const TRUNC_UNIT: Record<Granularity, string> = {
 /**
  * Order states whose lines never count as sales: money that came back or was
  * never taken. Product revenue and unit counts exclude them (2026-09-14
- * decision) — a cancelled order is not a sale of its lines.
+ * decision) — a cancelled order is not a sale of its lines. `test`
+ * (2026-12-02) is an order placed only to try the system out.
+ *
+ * Mirrors the orders module's NON_COUNTING_STATUSES; not imported, as
+ * modules never import each other (no-cross-feature-imports).
  */
-const VOID_ORDER_STATUSES = ["cancelled", "returned"];
+const VOID_ORDER_STATUSES = ["cancelled", "returned", "test"];
+
+/**
+ * A test order is never business at all: unlike a cancelled one it is left
+ * out even of the order count and the collected cash.
+ */
+const TEST_STATUS = "test";
+
+/** Profitability (2026-12-02): an order's revenue counts once it enters this status… */
+const RECOGNISE_STATUS = "ready";
+/** …and comes back out when it later enters one of these. */
+const REVERSE_STATUSES = ["cancelled", "returned", "test"];
+/** Older orders with no `ready` history row, already past it, count at creation. */
+const PAST_READY_STATUSES = ["ready", "shipped", "delivered", "completed", "exchanged", "returned"];
 
 interface SeriesRow {
   readonly bucket: Date;
@@ -56,7 +73,7 @@ interface ProductTotalsRow {
 
 interface ProfitabilityBucketRow {
   readonly bucket: Date;
-  readonly collected_minor: bigint | null;
+  readonly revenue_minor: bigint | null;
   readonly cogs_minor: bigint | null;
   readonly expenses_minor: bigint | null;
 }
@@ -98,12 +115,20 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
 
       const [current, previousAgg, currentSales, previousSales, seriesRows] = await Promise.all([
         tx.order.aggregate({
-          where: { companyId, createdAt: { gte: window.from, lte: window.to } },
+          where: {
+            companyId,
+            createdAt: { gte: window.from, lte: window.to },
+            status: { not: TEST_STATUS },
+          },
           _count: { _all: true },
           _sum: { collectedAmount: true },
         }),
         tx.order.aggregate({
-          where: { companyId, createdAt: { gte: previous.from, lte: previous.to } },
+          where: {
+            companyId,
+            createdAt: { gte: previous.from, lte: previous.to },
+            status: { not: TEST_STATUS },
+          },
           _count: { _all: true },
           _sum: { collectedAmount: true },
         }),
@@ -135,6 +160,7 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
             FROM public.orders
            WHERE company_id = ${companyId}::uuid
              AND created_at BETWEEN ${window.from} AND ${window.to}
+             AND status <> ${TEST_STATUS}
            GROUP BY bucket
            ORDER BY bucket`,
       ]);
@@ -265,6 +291,7 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
           LEFT JOIN public.profiles pr ON pr.id = o.assignee_id
          WHERE o.company_id = ${companyId}::uuid
            AND o.created_at BETWEEN ${window.from} AND ${window.to}
+           AND o.status <> ${TEST_STATUS}
          GROUP BY o.assignee_id, pr.full_name
          ORDER BY collected_minor DESC NULLS LAST`;
 
@@ -327,70 +354,24 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
   }
 
   /**
-   * What the window collected, what its goods cost, and what was spent.
-   *
-   * Orders are keyed on `created_at`, matching `getBusinessFacts` and the
-   * dashboard's collected figure. `updated_at` is the wrong key here, however
-   * intuitive it looks: `collected_amount` is a running total on the order
-   * row, not a timestamped payment, so summing it by the row's last touch
-   * credits an order's entire lifetime collection to whatever period someone
-   * last changed its status in — an order from months ago, nudged yesterday,
-   * lands whole in this month. That inflated analytics far past the same
-   * measure on the dashboard (2026-09-14). `created_at` is an approximation
-   * too — money is collected after the order is placed, not when — but it is
-   * stable, never double-attributes, and agrees with every other figure on
-   * this page. Finance's cash center still keys on `updated_at`; the two will
-   * only truly agree once a payment-event ledger exists.
+   * The window's profitability, summed from the same buckets as
+   * {@link getProfitabilitySeries} — one rule for both (see there).
    */
   async getProfitabilityFacts(
     companyId: string,
     window: Window,
   ): Promise<ProfitabilityPeriodFacts> {
     return this.tenantTx(companyId, async (tx) => {
-      const [collected, cogsItems, expenses, vendorCost] = await Promise.all([
-        tx.order.aggregate({
-          where: { companyId, createdAt: { gte: window.from, lte: window.to } },
-          _sum: { collectedAmount: true },
-        }),
-        tx.orderItem.findMany({
-          where: { companyId, order: { createdAt: { gte: window.from, lte: window.to } } },
-          select: { id: true, costSnapshot: true, quantity: true },
-        }),
-        tx.expense.aggregate({
-          where: { companyId, incurredAt: { gte: window.from, lte: window.to } },
-          _sum: { amountMinor: true },
-        }),
-        // Vendor payouts: a vendor line costs its wholesale price, as the
-        // vendor ledger froze it (net of returns/adjustments), by ledger date.
-        tx.vendorLedgerEntry.aggregate({
-          where: { companyId, createdAt: { gte: window.from, lte: window.to } },
-          _sum: { amountMinor: true },
-        }),
-      ]);
-
-      // Lines the vendor ledger already costs must not be costed twice.
-      const accrued =
-        cogsItems.length === 0
-          ? []
-          : await tx.vendorLedgerEntry.findMany({
-              where: {
-                companyId,
-                kind: "accrual",
-                orderItemId: { in: cogsItems.map((item) => item.id) },
-              },
-              select: { orderItemId: true },
-            });
-      const vendorCosted = new Set(accrued.map((row) => row.orderItemId));
-      const ownCogs = cogsItems
-        .filter((item) => !vendorCosted.has(item.id))
-        .reduce((sum, item) => sum + item.costSnapshot * item.quantity, 0n);
-      const cogsMinor = Number(ownCogs + (vendorCost._sum.amountMinor ?? 0n));
-
-      return {
-        collectedMinor: Number(collected._sum.collectedAmount ?? 0n),
-        cogsMinor,
-        expensesMinor: Number(expenses._sum.amountMinor ?? 0n),
-      };
+      const rows = await this.profitabilityBuckets(tx, companyId, window, "month");
+      let revenueMinor = 0;
+      let cogsMinor = 0;
+      let expensesMinor = 0;
+      for (const row of rows) {
+        revenueMinor += Number(row.revenue_minor ?? 0n);
+        cogsMinor += Number(row.cogs_minor ?? 0n);
+        expensesMinor += Number(row.expenses_minor ?? 0n);
+      }
+      return { revenueMinor, cogsMinor, expensesMinor };
     });
   }
 
@@ -400,72 +381,110 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
     granularity: Granularity,
   ): Promise<readonly ProfitabilityPointFacts[]> {
     return this.tenantTx(companyId, async (tx) => {
-      /*
-       * One bucketed row per period, from three sources that share no table:
-       * what orders collected and what their lines cost (both keyed on the
-       * order's `created_at`, as `getProfitabilityFacts` does) and what was
-       * spent (keyed on the expense's `incurred_at`). A union of three
-       * single-source shapes summed per bucket, so a period missing from one
-       * source still appears with a zero for it.
-       */
-      const rows = await tx.$queryRaw<ProfitabilityBucketRow[]>`
-        SELECT bucket,
-               sum(collected_minor)::bigint AS collected_minor,
-               sum(cogs_minor)::bigint AS cogs_minor,
-               sum(expenses_minor)::bigint AS expenses_minor
-          FROM (
-            SELECT date_trunc(${TRUNC_UNIT[granularity]}, o.created_at) AS bucket,
-                   sum(o.collected_amount) AS collected_minor,
-                   0::bigint AS cogs_minor,
-                   0::bigint AS expenses_minor
-              FROM public.orders o
-             WHERE o.company_id = ${companyId}::uuid
-               AND o.created_at BETWEEN ${window.from} AND ${window.to}
-             GROUP BY bucket
-            UNION ALL
-            SELECT date_trunc(${TRUNC_UNIT[granularity]}, o.created_at) AS bucket,
-                   0::bigint AS collected_minor,
-                   sum(oi.cost_snapshot * oi.quantity) AS cogs_minor,
-                   0::bigint AS expenses_minor
-              FROM public.order_items oi
-              JOIN public.orders o ON o.id = oi.order_id
-             WHERE oi.company_id = ${companyId}::uuid
-               AND o.created_at BETWEEN ${window.from} AND ${window.to}
-               -- A vendor line is costed by the vendor ledger part below.
-               AND NOT EXISTS (
-                 SELECT 1 FROM public.vendor_ledger_entries v
-                  WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
-               )
-             GROUP BY bucket
-            UNION ALL
-            SELECT date_trunc(${TRUNC_UNIT[granularity]}, v.created_at) AS bucket,
-                   0::bigint AS collected_minor,
-                   sum(v.amount_minor) AS cogs_minor,
-                   0::bigint AS expenses_minor
-              FROM public.vendor_ledger_entries v
-             WHERE v.company_id = ${companyId}::uuid
-               AND v.created_at BETWEEN ${window.from} AND ${window.to}
-             GROUP BY bucket
-            UNION ALL
-            SELECT date_trunc(${TRUNC_UNIT[granularity]}, e.incurred_at) AS bucket,
-                   0::bigint AS collected_minor,
-                   0::bigint AS cogs_minor,
-                   sum(e.amount_minor) AS expenses_minor
-              FROM public.expenses e
-             WHERE e.company_id = ${companyId}::uuid
-               AND e.incurred_at BETWEEN ${window.from} AND ${window.to}
-             GROUP BY bucket
-          ) parts
-         GROUP BY bucket
-         ORDER BY bucket`;
-
+      const rows = await this.profitabilityBuckets(tx, companyId, window, granularity);
       return rows.map((row) => ({
         bucket: row.bucket.toISOString(),
-        collectedMinor: Number(row.collected_minor ?? 0n),
+        revenueMinor: Number(row.revenue_minor ?? 0n),
         cogsMinor: Number(row.cogs_minor ?? 0n),
         expensesMinor: Number(row.expenses_minor ?? 0n),
       }));
     });
+  }
+
+  /**
+   * Profitability per bucket (2026-12-02) — the same rule as the finance P&L:
+   *
+   * - An order is RECOGNISED, revenue (subtotal − discount + gift wrap +
+   *   shipping) and cost together, when it first enters `ready` (from the
+   *   status history; an older order already past `ready` with no such row
+   *   falls back to its creation date).
+   * - It is REVERSED, both together, in the bucket where it later first
+   *   enters `cancelled`, `returned` or `test`.
+   * - A line in a vendor warehouse costs its wholesale price (frozen by the
+   *   vendor ledger, else the variant's current one); any other line its
+   *   frozen `cost_snapshot`. Vendor accruals are therefore already costed;
+   *   only manual vendor-ledger adjustments are added, by their own date.
+   * - Expenses count by `incurred_at`.
+   *
+   * Collected cash plays no part: that is the cash center's job.
+   */
+  private profitabilityBuckets(
+    tx: Tx,
+    companyId: string,
+    window: Window,
+    granularity: Granularity,
+  ): Promise<ProfitabilityBucketRow[]> {
+    const unit = TRUNC_UNIT[granularity];
+    return tx.$queryRaw<ProfitabilityBucketRow[]>`
+      WITH recognised AS (
+        SELECT o.id,
+               (o.subtotal - o.discount + o.gift_wrap_fee_minor + o.shipping_fee) AS revenue,
+               COALESCE(
+                 (SELECT min(a.created_at) FROM public.order_activities a
+                   WHERE a.order_id = o.id AND a.kind = 'status_changed'
+                     AND a.to_value = ${RECOGNISE_STATUS}),
+                 CASE WHEN o.status IN (${Prisma.join(PAST_READY_STATUSES)})
+                      THEN o.created_at END
+               ) AS ready_at
+          FROM public.orders o
+         WHERE o.company_id = ${companyId}::uuid
+           AND o.created_at <= ${window.to}
+      ),
+      facts AS (
+        SELECT r.revenue, r.ready_at,
+               (SELECT min(a.created_at) FROM public.order_activities a
+                 WHERE a.order_id = r.id AND a.kind = 'status_changed'
+                   AND a.to_value IN (${Prisma.join(REVERSE_STATUSES)})
+                   AND a.created_at >= r.ready_at) AS undone_at,
+               (SELECT COALESCE(sum(
+                         CASE WHEN EXISTS (
+                                SELECT 1 FROM public.company_members m
+                                 WHERE m.warehouse_id = oi.warehouse_id)
+                              OR EXISTS (
+                                SELECT 1 FROM public.storefront_connection_vendor_warehouses s
+                                 WHERE s.warehouse_id = oi.warehouse_id)
+                              THEN COALESCE(
+                                (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
+                                  WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
+                                  LIMIT 1),
+                                pv.wholesale_cost_minor, 0)
+                              ELSE oi.cost_snapshot END * oi.quantity), 0)
+                  FROM public.order_items oi
+                  JOIN public.product_variants pv ON pv.id = oi.variant_id
+                 WHERE oi.order_id = r.id) AS cost
+          FROM recognised r
+         WHERE r.ready_at IS NOT NULL
+      )
+      SELECT bucket,
+             sum(revenue_minor)::bigint AS revenue_minor,
+             sum(cogs_minor)::bigint AS cogs_minor,
+             sum(expenses_minor)::bigint AS expenses_minor
+        FROM (
+          SELECT date_trunc(${unit}, ready_at) AS bucket,
+                 revenue AS revenue_minor, cost AS cogs_minor, 0::bigint AS expenses_minor
+            FROM facts
+           WHERE ready_at BETWEEN ${window.from} AND ${window.to}
+          UNION ALL
+          SELECT date_trunc(${unit}, undone_at) AS bucket,
+                 -revenue AS revenue_minor, -cost AS cogs_minor, 0::bigint AS expenses_minor
+            FROM facts
+           WHERE undone_at BETWEEN ${window.from} AND ${window.to}
+          UNION ALL
+          SELECT date_trunc(${unit}, v.created_at) AS bucket,
+                 0::bigint, v.amount_minor, 0::bigint
+            FROM public.vendor_ledger_entries v
+           WHERE v.company_id = ${companyId}::uuid
+             AND v.kind = 'adjustment'
+             AND v.created_at BETWEEN ${window.from} AND ${window.to}
+          UNION ALL
+          SELECT date_trunc(${unit}, e.incurred_at) AS bucket,
+                 0::bigint, 0::bigint, e.amount_minor
+            FROM public.expenses e
+           WHERE e.company_id = ${companyId}::uuid
+             AND e.incurred_at BETWEEN ${window.from} AND ${window.to}
+        ) parts
+       GROUP BY bucket
+       ORDER BY bucket`;
   }
 
   private tenantTx<T>(companyId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {

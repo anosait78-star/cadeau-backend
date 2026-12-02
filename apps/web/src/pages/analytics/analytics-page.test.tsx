@@ -78,13 +78,13 @@ const PRODUCTS = {
 
 const PROFITABILITY = {
   current: {
-    collectedMinor: 100000,
+    revenueMinor: 100000,
     cogsMinor: 40000,
     expensesMinor: 20000,
     netIncomeMinor: 40000,
   },
   previous: {
-    collectedMinor: 80000,
+    revenueMinor: 80000,
     cogsMinor: 30000,
     expensesMinor: 20000,
     netIncomeMinor: 30000,
@@ -93,7 +93,7 @@ const PROFITABILITY = {
   series: [
     {
       bucket: "2026-01-01T00:00:00.000Z",
-      collectedMinor: 100000,
+      revenueMinor: 100000,
       cogsMinor: 40000,
       expensesMinor: 20000,
       netIncomeMinor: 40000,

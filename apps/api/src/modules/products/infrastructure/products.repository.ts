@@ -20,6 +20,7 @@ import type {
   ProductWithVariants,
   SellableVariantView,
   VendorProductView,
+  WarehouseProductView,
 } from "../domain/product.entity";
 import type {
   CreateProductInput,
@@ -542,6 +543,57 @@ export class ProductsRepository implements ProductsRepositoryPort {
       }),
     );
     return member?.warehouseId ?? null;
+  }
+
+  async listCompanyProductsForWarehouse(
+    companyId: string,
+    warehouseId: string,
+  ): Promise<readonly WarehouseProductView[]> {
+    return this.tenantTx(companyId, async (tx) => {
+      const products = await tx.product.findMany({
+        where: {
+          companyId,
+          isActive: true,
+          variants: { some: { stock: { some: { warehouseId } } } },
+        },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          imageUrl: true,
+          variants: {
+            where: { stock: { some: { warehouseId } } },
+            select: {
+              sellingPriceMinor: true,
+              wholesaleCostMinor: true,
+              stock: { where: { warehouseId }, select: { available: true } },
+            },
+          },
+        },
+      });
+      return products.map((product) => {
+        let sellingPriceMinor = 0;
+        let wholesaleCostMinor: number | null = null;
+        let availableQuantity = 0;
+        for (const variant of product.variants) {
+          const price = Number(variant.sellingPriceMinor);
+          if (sellingPriceMinor === 0 || price < sellingPriceMinor) sellingPriceMinor = price;
+          if (variant.wholesaleCostMinor !== null) {
+            const cost = Number(variant.wholesaleCostMinor);
+            if (wholesaleCostMinor === null || cost < wholesaleCostMinor) wholesaleCostMinor = cost;
+          }
+          for (const stock of variant.stock) availableQuantity += Number(stock.available);
+        }
+        return {
+          id: product.id,
+          name: product.name,
+          imageUrl: product.imageUrl,
+          wholesaleCostMinor,
+          sellingPriceMinor,
+          availableQuantity,
+        };
+      });
+    });
   }
 
   async listForWarehouse(

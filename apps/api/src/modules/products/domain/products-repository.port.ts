@@ -7,6 +7,7 @@ import type {
   ProductWithVariants,
   SellableVariantView,
   VendorProductView,
+  WarehouseProductView,
 } from "./product.entity";
 
 /** The tenant + acting member for a write. */
@@ -127,6 +128,16 @@ export interface ProductsRepositoryPort {
    * warehouse's catalog is bounded, matching the vendor order groups read.
    */
   listForWarehouse(companyId: string, warehouseId: string): Promise<readonly VendorProductView[]>;
+
+  /**
+   * The same products as {@link listForWarehouse}, for the company's own
+   * vendor detail page: adds the store selling price. Kept a separate method
+   * so the vendor-facing read can never pick the price up by accident.
+   */
+  listCompanyProductsForWarehouse(
+    companyId: string,
+    warehouseId: string,
+  ): Promise<readonly WarehouseProductView[]>;
 
   /**
    * One page of sellable variants, joined to their products and searchable.

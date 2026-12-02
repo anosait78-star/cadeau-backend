@@ -175,6 +175,16 @@ export function ReportsTab({ onNotify }: { onNotify: (text: string) => void }): 
                   locale={locale}
                 />
                 <Stat
+                  label={t("finance.reports.pnl.shippingRevenue")}
+                  value={state.pnl.current.shippingRevenueMinor}
+                  locale={locale}
+                />
+                <Stat
+                  label={t("finance.reports.pnl.reversals")}
+                  value={state.pnl.current.reversalsMinor}
+                  locale={locale}
+                />
+                <Stat
                   label={t("finance.reports.pnl.cogs")}
                   value={state.pnl.current.cogsMinor}
                   locale={locale}
@@ -191,6 +201,7 @@ export function ReportsTab({ onNotify }: { onNotify: (text: string) => void }): 
                   emphasize
                 />
               </dl>
+              <p className="text-xs text-muted-foreground">{t("finance.reports.pnl.basis")}</p>
               {state.pnl.previous !== undefined ? (
                 <div>
                   <h3 className="mb-1 text-xs font-medium text-muted-foreground">

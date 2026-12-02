@@ -845,12 +845,9 @@ describe("FinanceRepository — reconciliation filters, not-found, and raced rep
 });
 
 describe("FinanceRepository — P&L report null-sum defaults", () => {
-  it("treats missing revenue/expense sums as zero", async () => {
+  it("treats missing order facts and expense sums as zero", async () => {
     const { repo, models } = makeRepo();
-    models.invoice.aggregate.mockResolvedValue({ _sum: { subtotalMinor: null } });
-    models.orderItem.findMany.mockResolvedValue([]);
     models.expense.aggregate.mockResolvedValue({ _sum: { amountMinor: null } });
-
     const report = await repo.getPnlReport(
       COMPANY,
       "2026-01-01T00:00:00.000Z",
@@ -858,6 +855,8 @@ describe("FinanceRepository — P&L report null-sum defaults", () => {
     );
     expect(report.current).toEqual({
       revenueMinor: 0,
+      shippingRevenueMinor: 0,
+      reversalsMinor: 0,
       cogsMinor: 0,
       expensesMinor: 0,
       netIncomeMinor: 0,

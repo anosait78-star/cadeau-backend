@@ -82,13 +82,13 @@ function staff(): StaffSummary {
 function profitability(): ProfitabilitySummary {
   return {
     current: {
-      collectedMinor: 100000,
+      revenueMinor: 100000,
       cogsMinor: 40000,
       expensesMinor: 20000,
       netIncomeMinor: 40000,
     },
     previous: {
-      collectedMinor: 80000,
+      revenueMinor: 80000,
       cogsMinor: 30000,
       expensesMinor: 20000,
       netIncomeMinor: 30000,

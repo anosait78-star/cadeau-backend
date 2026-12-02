@@ -22,6 +22,7 @@ import type {
   ProductView,
   ProductWithVariants,
   VendorProductView,
+  WarehouseProductView,
   SellableVariantView,
 } from "../domain/product.entity";
 import { PRODUCTS_AUDIT, type ProductsAuditPort } from "../domain/products-audit.port";
@@ -108,6 +109,14 @@ export class ProductsService {
    * warehouse's stock; quiet-empty (not 403) when they hold no active vendor
    * membership, matching {@link OrdersService.listMyVendorGroups}.
    */
+  /** One vendor warehouse's products for the company's vendor page (`products.read`). */
+  async listWarehouseProducts(
+    principal: RequestPrincipal,
+    warehouseId: string,
+  ): Promise<readonly WarehouseProductView[]> {
+    return this.repo.listCompanyProductsForWarehouse(this.requireTenant(principal), warehouseId);
+  }
+
   async listMyVendorProducts(principal: RequestPrincipal): Promise<readonly VendorProductView[]> {
     const companyId = this.requireTenant(principal);
     const warehouseId = await this.repo.findVendorWarehouseId(companyId, principal.userId);

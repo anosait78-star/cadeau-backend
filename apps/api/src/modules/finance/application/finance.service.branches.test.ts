@@ -257,7 +257,14 @@ describe("FinanceService — list-query validation failures", () => {
   it("passes a valid report range straight through, including comparison dates", async () => {
     const { service, repo } = makeService();
     vi.mocked(repo.getPnlReport).mockResolvedValue({
-      current: { revenueMinor: 0, cogsMinor: 0, expensesMinor: 0, netIncomeMinor: 0 },
+      current: {
+        revenueMinor: 0,
+        shippingRevenueMinor: 0,
+        reversalsMinor: 0,
+        cogsMinor: 0,
+        expensesMinor: 0,
+        netIncomeMinor: 0,
+      },
     });
     await service.getPnlReport(principal(), {
       dateFrom: "2026-01-01T00:00:00.000Z",

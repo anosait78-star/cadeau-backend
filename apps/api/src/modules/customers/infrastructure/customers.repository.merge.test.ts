@@ -71,6 +71,10 @@ describe("CustomersRepository — merge (EPIC-11, decision D5)", () => {
       expect.objectContaining({ data: expect.objectContaining({ isActive: false }) }),
     );
     expect(models.order.aggregate).toHaveBeenCalled();
+    // Neither cancelled nor test orders count towards what a customer spent.
+    expect(models.order.aggregate.mock.calls[0]![0].where.status).toEqual({
+      notIn: ["cancelled", "test"],
+    });
   });
 
   it("rejects merging a customer into itself", async () => {

@@ -7,7 +7,11 @@ import type { VendorGroupStatus } from "@/features/vendor/vendor-api";
  * notes arrive with the {@link OrderDetail} single-order read.
  */
 
-/** The 12 lifecycle states, in lifecycle order (docs/epic-11-design.md §6). */
+/**
+ * The 13 lifecycle states, in lifecycle order (docs/epic-11-design.md §6).
+ * `test` marks an order placed only to try the system out: terminal, and
+ * counted in no figure anywhere.
+ */
 export const ORDER_STATUSES = [
   "new",
   "confirming",
@@ -21,6 +25,7 @@ export const ORDER_STATUSES = [
   "cancelled",
   "returned",
   "exchanged",
+  "test",
 ] as const;
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];

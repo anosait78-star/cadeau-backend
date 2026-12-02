@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { MessageCircle, Store } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useCapabilities } from "@/features/access/use-capabilities";
 import { cn } from "@/lib/cn";
 import { MessagingPage } from "@/pages/messaging/messaging-page";
@@ -133,7 +133,7 @@ function VendorWarehousesScreen(): ReactNode {
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {key === "messages" ? t("nav.messages") : t("inventory.tab.warehouses")}
+                {key === "messages" ? t("nav.messages") : t("vendorWarehouses.tab.vendors")}
               </button>
             );
           })}
@@ -314,7 +314,12 @@ function WarehouseCard({
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <span>{warehouse.name}</span>
+          <Link
+            to={`/vendor-warehouses/${warehouse.id}`}
+            className="hover:text-primary hover:underline"
+          >
+            <span>{warehouse.name}</span>
+          </Link>
           <span
             className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground"
             data-testid="status"

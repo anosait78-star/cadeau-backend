@@ -80,6 +80,7 @@ function makeHarness(): Harness {
     findVariantBySku: vi.fn(),
     findVendorWarehouseId: vi.fn(),
     listForWarehouse: vi.fn().mockResolvedValue([]),
+    listCompanyProductsForWarehouse: vi.fn().mockResolvedValue([]),
     searchSellableVariants: vi.fn(),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
@@ -333,6 +334,15 @@ describe("ProductsService.importProducts", () => {
     await expect(
       h.service.importProducts(principal(), header + rows, { name: "name" }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("listWarehouseProducts (company view of one vendor)", () => {
+  it("reads the given warehouse for the caller's company", async () => {
+    const h = makeHarness();
+    h.repo.listCompanyProductsForWarehouse.mockResolvedValueOnce([]);
+    expect(await h.service.listWarehouseProducts(principal(), "w1")).toEqual([]);
+    expect(h.repo.listCompanyProductsForWarehouse).toHaveBeenCalledWith(COMPANY, "w1");
   });
 });
 

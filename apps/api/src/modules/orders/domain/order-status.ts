@@ -10,7 +10,11 @@
  * main-status transition and never gates the machine.
  */
 
-/** The 12 lifecycle states (04_Orders.md §ج), in lifecycle order. */
+/**
+ * The 13 lifecycle states (04_Orders.md §ج), in lifecycle order. `test`
+ * (2026-12-02) marks an order placed only to try the system out: terminal
+ * like `cancelled`, and counted nowhere (see {@link NON_COUNTING_STATUSES}).
+ */
 export const ORDER_STATUSES = [
   "new",
   "confirming",
@@ -24,9 +28,18 @@ export const ORDER_STATUSES = [
   "cancelled",
   "returned",
   "exchanged",
+  "test",
 ] as const;
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/**
+ * Orders in these states never count as business: not in sales, revenue,
+ * collected cash, customer spend, vendor sales or anything else summed. A
+ * cancelled or returned order is money that never came or went back; a
+ * `test` order was never real. Every aggregate must exclude these.
+ */
+export const NON_COUNTING_STATUSES = ["cancelled", "returned", "test"] as const;
 
 /** The separate follow-up axis (matches the `orders_follow_up_check` CHECK). */
 export const FOLLOW_UP_STATES = ["none", "pending", "contacted", "scheduled", "no_answer"] as const;
@@ -57,21 +70,24 @@ export type SalesChannel = (typeof SALES_CHANNELS)[number];
 /**
  * The default legal transitions. A `from` state maps to the set of `to` states
  * it may move to; a state absent from a `from`'s set is illegal (→ `422`).
- * `cancelled` and `exchanged` are terminal (empty sets).
+ * `cancelled`, `exchanged` and `test` are terminal (empty sets).
  */
 const TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
-  new: ["confirming", "processing", "cancelled", "postponed"],
-  confirming: ["processing", "incomplete", "cancelled", "postponed"],
-  processing: ["incomplete", "ready", "cancelled", "postponed"],
-  incomplete: ["processing", "ready", "cancelled", "postponed"],
-  ready: ["shipped", "cancelled", "postponed"],
+  // `test` is reachable from exactly the states `cancelled` is: before
+  // shipping, so marking an order a test never has to undo a real shipment.
+  new: ["confirming", "processing", "cancelled", "postponed", "test"],
+  confirming: ["processing", "incomplete", "cancelled", "postponed", "test"],
+  processing: ["incomplete", "ready", "cancelled", "postponed", "test"],
+  incomplete: ["processing", "ready", "cancelled", "postponed", "test"],
+  ready: ["shipped", "cancelled", "postponed", "test"],
   shipped: ["delivered", "returned", "postponed"],
   delivered: ["completed", "returned", "exchanged"],
   completed: ["returned", "exchanged"],
-  postponed: ["new", "confirming", "processing", "ready", "cancelled"],
+  postponed: ["new", "confirming", "processing", "ready", "cancelled", "test"],
   cancelled: [],
   returned: ["exchanged"],
   exchanged: [],
+  test: [],
 };
 
 /** The stock side effect a transition triggers on entry (feature-gated at runtime). */
@@ -111,14 +127,16 @@ export function nextStates(from: OrderStatus): readonly OrderStatus[] {
  *
  * - `reserve` — entering `processing` from a non-reserving state: commit stock.
  * - `ship`    — entering `shipped`: decrement on-hand and release the reservation.
- * - `release` — entering `cancelled`/`returned` while a pre-ship reservation is
+ * - `release` — entering `cancelled`/`returned`/`test` while a pre-ship reservation is
  *               still held: give the committed units back.
  * - `none`    — everything else (including a move between reserving states).
  */
 export function stockEffectOf(from: OrderStatus, to: OrderStatus): StockEffect {
   if (to === "processing" && !RESERVING_STATES.has(from)) return "reserve";
   if (to === "shipped") return "ship";
-  if ((to === "cancelled" || to === "returned") && RESERVING_STATES.has(from)) return "release";
+  if ((to === "cancelled" || to === "returned" || to === "test") && RESERVING_STATES.has(from)) {
+    return "release";
+  }
   return "none";
 }
 

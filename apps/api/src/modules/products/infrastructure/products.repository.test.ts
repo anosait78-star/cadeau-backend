@@ -532,3 +532,38 @@ describe("ProductsRepository — listForWarehouse", () => {
     expect(await repo.listForWarehouse(COMPANY, "w1")).toEqual([]);
   });
 });
+
+describe("ProductsRepository — listCompanyProductsForWarehouse", () => {
+  it("gives the company both the wholesale cost and the store price, per vendor warehouse", async () => {
+    const { repo, models } = makeRepo();
+    models.product.findMany.mockResolvedValueOnce([
+      {
+        id: "p1",
+        name: "Mug",
+        imageUrl: null,
+        variants: [
+          { sellingPriceMinor: 2500n, wholesaleCostMinor: 1200n, stock: [{ available: 5n }] },
+          { sellingPriceMinor: 1800n, wholesaleCostMinor: 900n, stock: [{ available: 3n }] },
+        ],
+      },
+    ]);
+    expect(await repo.listCompanyProductsForWarehouse(COMPANY, "w1")).toEqual([
+      {
+        id: "p1",
+        name: "Mug",
+        imageUrl: null,
+        wholesaleCostMinor: 900,
+        sellingPriceMinor: 1800,
+        availableQuantity: 8,
+      },
+    ]);
+    expect(models.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: COMPANY,
+          variants: { some: { stock: { some: { warehouseId: "w1" } } } },
+        }),
+      }),
+    );
+  });
+});

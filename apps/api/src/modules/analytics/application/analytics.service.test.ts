@@ -48,7 +48,7 @@ function fakeRepo(overrides: Partial<AnalyticsRepositoryPort> = {}): AnalyticsRe
     getStaffPerformance: vi.fn(async () => []),
     getVendorPerformance: vi.fn(async () => []),
     getProfitabilityFacts: vi.fn(async () => ({
-      collectedMinor: 100000,
+      revenueMinor: 100000,
       cogsMinor: 40000,
       expensesMinor: 20000,
     })),

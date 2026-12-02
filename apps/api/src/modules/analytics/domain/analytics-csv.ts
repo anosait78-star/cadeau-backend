@@ -101,18 +101,18 @@ export function staffRowsToCsv(rows: readonly StaffPerformanceRow[]): string {
 
 /** Render the profitability axis as CSV: current + previous period rows. */
 export function profitabilitySummaryToCsv(summary: ProfitabilitySummary): string {
-  const header = ["period", "collectedMinor", "cogsMinor", "expensesMinor", "netIncomeMinor"];
+  const header = ["period", "revenueMinor", "cogsMinor", "expensesMinor", "netIncomeMinor"];
   return toCsv(header, [
     [
       "current",
-      summary.current.collectedMinor,
+      summary.current.revenueMinor,
       summary.current.cogsMinor,
       summary.current.expensesMinor,
       summary.current.netIncomeMinor,
     ],
     [
       "previous",
-      summary.previous.collectedMinor,
+      summary.previous.revenueMinor,
       summary.previous.cogsMinor,
       summary.previous.expensesMinor,
       summary.previous.netIncomeMinor,

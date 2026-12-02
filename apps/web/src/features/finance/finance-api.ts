@@ -329,8 +329,18 @@ export interface CashCenterReport {
   readonly netCashMinor: number;
 }
 
+/**
+ * One P&L period: revenue is recognised when an order becomes ready, and
+ * reversed (with its cost) when it is later cancelled, returned or marked a
+ * test. Figures are already net of those reversals.
+ */
 export interface PnlPeriod {
+  /** Goods sold (subtotal − discount + gift wrap), net. */
   readonly revenueMinor: number;
+  /** Shipping fees charged to customers, net. */
+  readonly shippingRevenueMinor: number;
+  /** Revenue taken back this period — informational, already netted. */
+  readonly reversalsMinor: number;
   readonly cogsMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;

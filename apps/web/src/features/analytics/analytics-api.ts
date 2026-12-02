@@ -98,8 +98,13 @@ export function getVendorsAnalytics(options: AnalyticsWindow = {}): Promise<Vend
   return apiFetch<VendorsSummary>(`/analytics/vendors${buildQuery(options)}`);
 }
 
+/**
+ * One period's profitability. Revenue is recognised when an order becomes
+ * ready (goods + shipping) and taken back if it is later cancelled, returned
+ * or marked a test — the same rule as the finance P&L.
+ */
 export interface ProfitabilityPeriod {
-  readonly collectedMinor: number;
+  readonly revenueMinor: number;
   readonly cogsMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
@@ -119,7 +124,7 @@ export interface ProfitabilitySummary {
   readonly granularity: "day" | "week" | "month";
 }
 
-/** `GET /v1/analytics/profitability` (net income on collected − COGS − expenses, D4) */
+/** `GET /v1/analytics/profitability` (net income = recognised revenue − COGS − expenses) */
 export function getProfitabilityAnalytics(
   options: AnalyticsWindow = {},
 ): Promise<ProfitabilitySummary> {

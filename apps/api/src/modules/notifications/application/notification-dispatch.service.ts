@@ -230,12 +230,16 @@ export class NotificationDispatchService implements OnModuleInit, OnModuleDestro
         });
       }
 
-      await this.customerMessaging.send({
-        companyId: event.companyId,
-        orderId: event.payload.orderId,
-        template: "order_status_changed",
-        params: { toStatus: event.payload.toStatus },
-      });
+      // A `test` order was only ever a trial of the system — its customer
+      // (often a real number typed in to try things) must never hear of it.
+      if (event.payload.toStatus !== "test") {
+        await this.customerMessaging.send({
+          companyId: event.companyId,
+          orderId: event.payload.orderId,
+          template: "order_status_changed",
+          params: { toStatus: event.payload.toStatus },
+        });
+      }
     }
 
     // Vendor Accounts, Phase 5: entering "processing" is the point Phase 3's

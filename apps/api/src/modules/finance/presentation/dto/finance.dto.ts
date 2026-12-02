@@ -1118,8 +1118,25 @@ export class CashCenterReportDto {
 
 /** A computed P&L summary over one date range (D6). */
 export class PnlPeriodDto {
-  @ApiProperty({ example: 500000, description: "Integer minor units." })
+  @ApiProperty({
+    example: 500000,
+    description:
+      "Goods sold, integer minor units: orders recognised when they became ready (subtotal − discount + gift wrap), net of reversals.",
+  })
   revenueMinor!: number;
+
+  @ApiProperty({
+    example: 40000,
+    description: "Shipping fees charged to customers, net of reversals.",
+  })
+  shippingRevenueMinor!: number;
+
+  @ApiProperty({
+    example: 15000,
+    description:
+      "Revenue taken back this period (orders cancelled, returned or marked test after becoming ready). Already netted above.",
+  })
+  reversalsMinor!: number;
 
   @ApiProperty({ example: 200000, description: "Integer minor units." })
   cogsMinor!: number;
@@ -1133,6 +1150,8 @@ export class PnlPeriodDto {
   static from(view: PnlPeriodView): PnlPeriodDto {
     const dto = new PnlPeriodDto();
     dto.revenueMinor = view.revenueMinor;
+    dto.shippingRevenueMinor = view.shippingRevenueMinor;
+    dto.reversalsMinor = view.reversalsMinor;
     dto.cogsMinor = view.cogsMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;

@@ -68,6 +68,16 @@ describe("ProductsController", () => {
       update: vi.fn(),
       archive: vi.fn().mockResolvedValue(undefined),
       listMyVendorProducts: vi.fn(),
+      listWarehouseProducts: vi.fn().mockResolvedValue([
+        {
+          id: "p1",
+          name: "Mug",
+          imageUrl: null,
+          wholesaleCostMinor: 900,
+          sellingPriceMinor: 1800,
+          availableQuantity: 8,
+        },
+      ]),
       searchSellableVariants: vi.fn(),
       listVariants: vi.fn(),
       createVariant: vi.fn(),
@@ -76,6 +86,24 @@ describe("ProductsController", () => {
       importProducts: vi.fn(),
     };
     controller = new ProductsController(service as unknown as ProductsService);
+  });
+
+  it("lists one vendor warehouse's products for the company, with both prices", async () => {
+    const dto = await controller.listByWarehouse(principal, "w1");
+    expect(service.listWarehouseProducts).toHaveBeenCalledWith(principal, "w1");
+    expect(dto.data[0]).toEqual({
+      id: "p1",
+      name: "Mug",
+      imageUrl: null,
+      wholesaleCostMinor: 900,
+      sellingPriceMinor: 1800,
+      availableQuantity: 8,
+    });
+  });
+
+  it("declares by-warehouse before :productId so the literal path is matched", () => {
+    const names = Object.getOwnPropertyNames(ProductsController.prototype);
+    expect(names.indexOf("listByWarehouse")).toBeLessThan(names.indexOf("getOne"));
   });
 
   it("maps the list to the envelope DTO", async () => {

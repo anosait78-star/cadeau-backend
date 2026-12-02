@@ -169,9 +169,9 @@ describe("computeInventorySummary", () => {
 });
 
 describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
-  it("computes net income on collected minus COGS minus expenses (D4)", () => {
+  it("computes net income as revenue minus COGS minus expenses", () => {
     const period = computeProfitabilityPeriod({
-      collectedMinor: 100000,
+      revenueMinor: 100000,
       cogsMinor: 40000,
       expensesMinor: 20000,
     });
@@ -180,8 +180,8 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
 
   it("computes a full summary with a positive delta vs. the preceding window", () => {
     const summary = computeProfitabilitySummary(
-      { collectedMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
-      { collectedMinor: 80000, cogsMinor: 30000, expensesMinor: 20000 },
+      { revenueMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
+      { revenueMinor: 80000, cogsMinor: 30000, expensesMinor: 20000 },
       [],
       "day",
     );
@@ -192,8 +192,8 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
 
   it("returns a null delta when the preceding window's net income was zero", () => {
     const summary = computeProfitabilitySummary(
-      { collectedMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
-      { collectedMinor: 0, cogsMinor: 0, expensesMinor: 0 },
+      { revenueMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
+      { revenueMinor: 0, cogsMinor: 0, expensesMinor: 0 },
       [],
       "day",
     );
@@ -201,18 +201,18 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
   });
   it("carries the series through, deriving each bucket's net income", () => {
     const summary = computeProfitabilitySummary(
-      { collectedMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
-      { collectedMinor: 80000, cogsMinor: 30000, expensesMinor: 20000 },
+      { revenueMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
+      { revenueMinor: 80000, cogsMinor: 30000, expensesMinor: 20000 },
       [
         {
           bucket: "2026-01-01T00:00:00.000Z",
-          collectedMinor: 60000,
+          revenueMinor: 60000,
           cogsMinor: 25000,
           expensesMinor: 20000,
         },
         {
           bucket: "2026-01-02T00:00:00.000Z",
-          collectedMinor: 0,
+          revenueMinor: 0,
           cogsMinor: 0,
           expensesMinor: 7300,
         },

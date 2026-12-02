@@ -849,12 +849,16 @@ describe("FinanceService — cash center + P&L (M13.5, D6)", () => {
     vi.mocked(repo.getPnlReport).mockResolvedValue({
       current: {
         revenueMinor: 100000,
+        shippingRevenueMinor: 0,
+        reversalsMinor: 0,
         cogsMinor: 40000,
         expensesMinor: 10000,
         netIncomeMinor: 50000,
       },
       previous: {
         revenueMinor: 80000,
+        shippingRevenueMinor: 0,
+        reversalsMinor: 0,
         cogsMinor: 30000,
         expensesMinor: 8000,
         netIncomeMinor: 42000,

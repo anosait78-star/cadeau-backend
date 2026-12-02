@@ -1063,6 +1063,15 @@ describe("FinanceRepository — accounting periods (M13.5, D4)", () => {
   });
 });
 
+describe("FinanceRepository — test orders never count", () => {
+  it("leaves test orders out of the collected cash", async () => {
+    const { repo, models } = makeRepo();
+    models.order.aggregate.mockResolvedValue({ _sum: { collectedAmount: 0n } });
+    await repo.getCashCenterReport(COMPANY, "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.000Z");
+    expect(models.order.aggregate.mock.calls[0]![0].where.status).toEqual({ not: "test" });
+  });
+});
+
 describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
   it("computes the cash-center summary from known fixtures", async () => {
     const { repo, models } = makeRepo();
@@ -1126,14 +1135,48 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
     expect(report.netCashMinor).toBe(0);
   });
 
-  it("computes P&L for the current period only", async () => {
-    const { repo, models } = makeRepo();
-    models.invoice.aggregate.mockResolvedValue({ _sum: { subtotalMinor: 100000n } });
-    models.orderItem.findMany.mockResolvedValue([
-      { costSnapshot: 2000n, quantity: 5n },
-      { costSnapshot: 1000n, quantity: 10n },
-    ]);
-    models.expense.aggregate.mockResolvedValue({ _sum: { amountMinor: 10000n } });
+  /**
+   * P&L (2026-12-02): revenue is recognised when an order becomes READY,
+   * and reversed — revenue and cost together — in the period it is later
+   * cancelled, returned or marked a test. Invoices play no part (the company
+   * issues none). One raw read returns the period's order facts; vendor
+   * ledger adjustments are still costed by their own date.
+   */
+  function pnlFacts(
+    queryRaw: ReturnType<typeof makeRepo>["queryRaw"],
+    facts: Partial<Record<string, bigint | null>>,
+  ): void {
+    queryRaw.mockImplementation((strings: TemplateStringsArray) =>
+      Promise.resolve(
+        strings.join("?").includes("ready_at")
+          ? [
+              {
+                goods_in: null,
+                shipping_in: null,
+                cost_in: null,
+                goods_out: null,
+                shipping_out: null,
+                cost_out: null,
+                ...facts,
+              },
+            ]
+          : [],
+      ),
+    );
+  }
+
+  it("recognises ready orders' goods, shipping and cost, net of reversals", async () => {
+    const { repo, models, queryRaw } = makeRepo();
+    pnlFacts(queryRaw, {
+      goods_in: 100000n,
+      shipping_in: 10000n,
+      cost_in: 40000n,
+      goods_out: 20000n,
+      shipping_out: 2000n,
+      cost_out: 8000n,
+    });
+    models.expense.aggregate.mockResolvedValue({ _sum: { amountMinor: 15000n } });
+    models.vendorLedgerEntry.aggregate.mockResolvedValue({ _sum: { amountMinor: 500n } });
 
     const report = await repo.getPnlReport(
       COMPANY,
@@ -1141,65 +1184,61 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
       "2026-01-31T23:59:59.000Z",
     );
 
-    // cogs = 2000*5 + 1000*10 = 20000
     expect(report.current).toEqual({
-      revenueMinor: 100000,
-      cogsMinor: 20000,
-      expensesMinor: 10000,
-      netIncomeMinor: 100000 - 20000 - 10000,
+      revenueMinor: 100000 - 20000,
+      shippingRevenueMinor: 10000 - 2000,
+      reversalsMinor: 20000 + 2000,
+      cogsMinor: 40000 - 8000 + 500,
+      expensesMinor: 15000,
+      netIncomeMinor: 80000 + 8000 - 32500 - 15000,
     });
     expect(report.previous).toBeUndefined();
   });
 
-  it("costs vendor lines from the vendor ledger, never twice through their snapshot", async () => {
-    const { repo, models } = makeRepo();
-    models.invoice.aggregate.mockResolvedValue({ _sum: { subtotalMinor: 100000n } });
-    models.orderItem.findMany.mockResolvedValue([
-      { id: "own", costSnapshot: 2000n, quantity: 5n },
-      { id: "vendor", costSnapshot: 700n, quantity: 2n },
-    ]);
-    models.vendorLedgerEntry.findMany.mockResolvedValue([{ orderItemId: "vendor" }]);
-    // Accrual 18000, a 9000 reversal and a 500 adjustment inside the range.
-    models.vendorLedgerEntry.aggregate.mockResolvedValue({ _sum: { amountMinor: 9500n } });
-
-    const report = await repo.getPnlReport(
-      COMPANY,
-      "2026-01-01T00:00:00.000Z",
-      "2026-01-31T23:59:59.000Z",
-    );
-
-    // own line 2000*5 = 10000; the vendor line's snapshot is skipped; + 9500 ledger.
-    expect(report.current.cogsMinor).toBe(19500);
-    expect(models.vendorLedgerEntry.findMany.mock.calls[0]![0].where).toEqual({
-      companyId: COMPANY,
-      kind: "accrual",
-      orderItemId: { in: ["own", "vendor"] },
-    });
+  it("never reads invoices", async () => {
+    const { repo, models, queryRaw } = makeRepo();
+    pnlFacts(queryRaw, {});
+    await repo.getPnlReport(COMPANY, "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.000Z");
+    expect(models.invoice.aggregate).not.toHaveBeenCalled();
   });
 
-  it("computes P&L with a comparison period", async () => {
-    const { repo, models } = makeRepo();
-    models.invoice.aggregate
-      .mockResolvedValueOnce({ _sum: { subtotalMinor: 100000n } })
-      .mockResolvedValueOnce({ _sum: { subtotalMinor: 80000n } });
-    models.orderItem.findMany
-      .mockResolvedValueOnce([{ costSnapshot: 2000n, quantity: 5n }])
-      .mockResolvedValueOnce([{ costSnapshot: 1000n, quantity: 5n }]);
-    models.expense.aggregate
-      .mockResolvedValueOnce({ _sum: { amountMinor: 10000n } })
-      .mockResolvedValueOnce({ _sum: { amountMinor: 8000n } });
+  it("keys recognition on entering ready and reversal on cancelled/returned/test", async () => {
+    const { repo, queryRaw } = makeRepo();
+    pnlFacts(queryRaw, {});
+    await repo.getPnlReport(COMPANY, "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.000Z");
+    const call = queryRaw.mock.calls.find(([strings]) =>
+      (strings as TemplateStringsArray).join("?").includes("ready_at"),
+    )!;
+    const sql = (call[0] as TemplateStringsArray).join("?");
+    const values = JSON.stringify(call.slice(1));
+    expect(sql).toContain("order_activities");
+    expect(sql).toContain("to_value");
+    expect(values).toContain("ready");
+    for (const undo of ["cancelled", "returned", "test"]) expect(values).toContain(undo);
+    // A vendor line is costed at its wholesale price, an own line at its snapshot.
+    expect(sql).toContain("wholesale_cost_minor");
+    expect(sql).toContain("cost_snapshot");
+  });
 
+  it("costs only vendor-ledger adjustments by their own date (accruals are in the order cost)", async () => {
+    const { repo, models, queryRaw } = makeRepo();
+    pnlFacts(queryRaw, {});
+    await repo.getPnlReport(COMPANY, "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.000Z");
+    expect(models.vendorLedgerEntry.aggregate.mock.calls[0]![0].where.kind).toBe("adjustment");
+  });
+
+  it("computes the comparison period the same way", async () => {
+    const { repo, queryRaw } = makeRepo();
+    pnlFacts(queryRaw, { goods_in: 5000n });
     const report = await repo.getPnlReport(
       COMPANY,
+      "2026-02-01T00:00:00.000Z",
+      "2026-02-28T23:59:59.000Z",
       "2026-01-01T00:00:00.000Z",
       "2026-01-31T23:59:59.000Z",
-      "2025-12-01T00:00:00.000Z",
-      "2025-12-31T23:59:59.000Z",
     );
-
-    expect(report.current.revenueMinor).toBe(100000);
-    expect(report.previous?.revenueMinor).toBe(80000);
-    expect(report.previous?.cogsMinor).toBe(5000);
+    expect(report.current.revenueMinor).toBe(5000);
+    expect(report.previous?.revenueMinor).toBe(5000);
   });
 });
 

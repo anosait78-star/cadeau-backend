@@ -216,26 +216,30 @@ export interface VendorsSummary {
 
 /** Profitability facts for one period (current or comparison). */
 export interface ProfitabilityPeriodFacts {
-  readonly collectedMinor: number;
+  readonly revenueMinor: number;
   readonly cogsMinor: number;
   readonly expensesMinor: number;
 }
 
-/** The computed net-income-on-collected summary for one period. */
+/** One period's net income on recognised revenue (orders that became ready). */
 export interface ProfitabilityPeriod {
-  readonly collectedMinor: number;
+  readonly revenueMinor: number;
   readonly cogsMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
 }
 
-/** Net income on collected (D4): `collected − COGS − expenses`, never invoiced revenue. */
+/**
+ * Net income (2026-12-02): `revenue − COGS − expenses`, where revenue is
+ * recognised when an order becomes ready and reversed if it is later
+ * cancelled, returned or marked a test — the same rule as the finance P&L.
+ */
 export function computeProfitabilityPeriod(facts: ProfitabilityPeriodFacts): ProfitabilityPeriod {
   return {
-    collectedMinor: facts.collectedMinor,
+    revenueMinor: facts.revenueMinor,
     cogsMinor: facts.cogsMinor,
     expensesMinor: facts.expensesMinor,
-    netIncomeMinor: facts.collectedMinor - facts.cogsMinor - facts.expensesMinor,
+    netIncomeMinor: facts.revenueMinor - facts.cogsMinor - facts.expensesMinor,
   };
 }
 

@@ -87,15 +87,23 @@ describe("AnalyticsRepository — business", () => {
 
     await repo.getBusinessFacts(COMPANY, WINDOW, "day");
 
-    // The order-count/collected aggregates cover every order; only the two
-    // sales aggregates filter the void statuses out.
+    // The order-count/collected aggregates cover every REAL order (a test
+    // order is never business); the two sales aggregates also drop the void
+    // statuses — cancelled, returned and test.
     const wheres = (
       models.order.aggregate.mock.calls as { where: { status?: { notIn: string[] } } }[][]
     ).map((call) => call[0]?.where.status);
-    expect(wheres[0]).toBeUndefined();
-    expect(wheres[1]).toBeUndefined();
-    expect(wheres[2]).toEqual({ notIn: ["cancelled", "returned"] });
-    expect(wheres[3]).toEqual({ notIn: ["cancelled", "returned"] });
+    expect(wheres[0]).toEqual({ not: "test" });
+    expect(wheres[1]).toEqual({ not: "test" });
+    expect(wheres[2]).toEqual({ notIn: ["cancelled", "returned", "test"] });
+    expect(wheres[3]).toEqual({ notIn: ["cancelled", "returned", "test"] });
+    // The bucketed series leaves test orders out of its count too.
+    const [seriesSql, ...seriesValues] = queryRaw.mock.calls[1] as [
+      readonly string[],
+      ...unknown[],
+    ];
+    expect(seriesSql.join("?")).toContain("status <>");
+    expect(JSON.stringify(seriesValues)).toContain("test");
   });
 
   it("defaults null sums to zero", async () => {
@@ -159,6 +167,7 @@ describe("AnalyticsRepository — products", () => {
     expect(strings.join("?")).toContain("o.status NOT IN");
     expect(JSON.stringify(values)).toContain("cancelled");
     expect(JSON.stringify(values)).toContain("returned");
+    expect(JSON.stringify(values)).toContain("test");
   });
 });
 
@@ -194,18 +203,18 @@ describe("AnalyticsRepository — products totals", () => {
 });
 
 describe("AnalyticsRepository — profitability series", () => {
-  it("maps each bucket's collected, COGS and expenses", async () => {
+  it("maps each bucket's recognised revenue, COGS and expenses", async () => {
     const { repo, queryRaw } = makeRepo();
     queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         bucket: new Date("2026-01-01T00:00:00.000Z"),
-        collected_minor: 100000n,
+        revenue_minor: 100000n,
         cogs_minor: 40000n,
         expenses_minor: 20000n,
       },
       {
         bucket: new Date("2026-01-02T00:00:00.000Z"),
-        collected_minor: null,
+        revenue_minor: null,
         cogs_minor: null,
         expenses_minor: 7300n,
       },
@@ -216,13 +225,13 @@ describe("AnalyticsRepository — profitability series", () => {
     expect(series).toEqual([
       {
         bucket: "2026-01-01T00:00:00.000Z",
-        collectedMinor: 100000,
+        revenueMinor: 100000,
         cogsMinor: 40000,
         expensesMinor: 20000,
       },
       {
         bucket: "2026-01-02T00:00:00.000Z",
-        collectedMinor: 0,
+        revenueMinor: 0,
         cogsMinor: 0,
         expensesMinor: 7300,
       },
@@ -298,6 +307,18 @@ describe("AnalyticsRepository — vendors", () => {
     const sql = (queryRaw.mock.calls[1]?.[0] as TemplateStringsArray).join("?");
     expect(sql).toContain("NOT IN");
     expect(sql).toContain("LEFT JOIN");
+    expect(JSON.stringify(queryRaw.mock.calls[1]?.slice(1))).toContain("test");
+  });
+});
+
+describe("AnalyticsRepository — staff (test orders)", () => {
+  it("never credits a test order to anyone", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await repo.getStaffPerformance(COMPANY, WINDOW);
+    const [strings, ...values] = queryRaw.mock.calls[1] as [readonly string[], ...unknown[]];
+    expect(strings.join("?")).toContain("o.status <>");
+    expect(JSON.stringify(values)).toContain("test");
   });
 });
 
@@ -318,81 +339,75 @@ describe("AnalyticsRepository — staff", () => {
 });
 
 describe("AnalyticsRepository — profitability", () => {
-  it("computes collected/COGS/expenses from three parallel reads", async () => {
-    const { repo, models, queryRaw } = makeRepo();
-    queryRaw.mockResolvedValueOnce([]); // setTenantContext
-    models.order.aggregate.mockResolvedValueOnce({ _sum: { collectedAmount: 100000n } });
-    models.orderItem.findMany.mockResolvedValueOnce([
-      { costSnapshot: 1000n, quantity: 5n },
-      { costSnapshot: 500n, quantity: 2n },
+  /*
+   * Same rule as the finance P&L (2026-12-02): an order's revenue and cost
+   * count when it first becomes READY, and come back out — together — in the
+   * period it is later cancelled, returned or marked a test. Collected cash
+   * plays no part. Expenses and vendor-ledger adjustments count by their date.
+   */
+  function bucketsSql(queryRaw: ReturnType<typeof makeRepo>["queryRaw"]): {
+    sql: string;
+    values: string;
+  } {
+    const call = queryRaw.mock.calls.find(([strings]) =>
+      (strings as TemplateStringsArray).join("?").includes("ready_at"),
+    )!;
+    return {
+      sql: (call[0] as TemplateStringsArray).join("?"),
+      values: JSON.stringify(call.slice(1)),
+    };
+  }
+
+  it("sums the window's buckets into one period", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        bucket: new Date("2026-01-01"),
+        revenue_minor: 60000n,
+        cogs_minor: 20000n,
+        expenses_minor: 5000n,
+      },
+      {
+        bucket: new Date("2026-02-01"),
+        revenue_minor: 40000n,
+        cogs_minor: 15000n,
+        expenses_minor: null,
+      },
     ]);
-    models.expense.aggregate.mockResolvedValueOnce({ _sum: { amountMinor: 20000n } });
-
     const facts = await repo.getProfitabilityFacts(COMPANY, WINDOW);
-    expect(facts).toEqual({ collectedMinor: 100000, cogsMinor: 6000, expensesMinor: 20000 });
+    expect(facts).toEqual({ revenueMinor: 100000, cogsMinor: 35000, expensesMinor: 5000 });
   });
 
-  it("costs vendor lines from the vendor ledger instead of their snapshot", async () => {
-    const { repo, models, queryRaw } = makeRepo();
-    queryRaw.mockResolvedValueOnce([]); // setTenantContext
-    models.order.aggregate.mockResolvedValueOnce({ _sum: { collectedAmount: 100000n } });
-    models.orderItem.findMany.mockResolvedValueOnce([
-      { id: "own", costSnapshot: 1000n, quantity: 5n },
-      { id: "vendor", costSnapshot: 400n, quantity: 2n },
-    ]);
-    models.expense.aggregate.mockResolvedValueOnce({ _sum: { amountMinor: 0n } });
-    models.vendorLedgerEntry.aggregate.mockResolvedValueOnce({ _sum: { amountMinor: 18000n } });
-    models.vendorLedgerEntry.findMany.mockResolvedValueOnce([{ orderItemId: "vendor" }]);
-
-    const facts = await repo.getProfitabilityFacts(COMPANY, WINDOW);
-    expect(facts.cogsMinor).toBe(5000 + 18000);
-  });
-
-  it("keys collected money and COGS on the order's creation, not its last touch", async () => {
-    const { repo, models, queryRaw } = makeRepo();
-    queryRaw.mockResolvedValueOnce([]);
-    models.order.aggregate.mockResolvedValueOnce({ _sum: { collectedAmount: 0n } });
-    models.orderItem.findMany.mockResolvedValueOnce([]);
-    models.expense.aggregate.mockResolvedValueOnce({ _sum: { amountMinor: 0n } });
-
-    await repo.getProfitabilityFacts(COMPANY, WINDOW);
-
-    /*
-     * collectedAmount is a running total on the order row, so keying it on
-     * updatedAt would credit an old order's whole lifetime collection to
-     * whichever period it was last edited in.
-     */
-    const range = { gte: WINDOW.from, lte: WINDOW.to };
-    expect(models.order.aggregate.mock.calls[0]![0].where).toEqual({
-      companyId: COMPANY,
-      createdAt: range,
-    });
-    expect(models.orderItem.findMany.mock.calls[0]![0].where).toEqual({
-      companyId: COMPANY,
-      order: { createdAt: range },
-    });
-  });
-
-  it("keys the bucketed series on the order's creation too", async () => {
+  it("recognises at ready and reverses on cancelled/returned/test, never reading collected cash", async () => {
     const { repo, queryRaw } = makeRepo();
     queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-
     await repo.getProfitabilitySeries(COMPANY, WINDOW, "day");
+    const { sql, values } = bucketsSql(queryRaw);
+    expect(sql).toContain("order_activities");
+    expect(sql).toContain("undone_at");
+    expect(sql).not.toContain("collected_amount");
+    expect(values).toContain("ready");
+    for (const undo of ["cancelled", "returned", "test"]) expect(values).toContain(undo);
+  });
 
-    const [strings] = queryRaw.mock.calls[1] as [readonly string[], ...unknown[]];
-    const sql = strings.join("?");
-    expect(sql).toContain("o.created_at");
-    expect(sql).not.toContain("o.updated_at");
+  it("costs vendor lines at wholesale and own lines at their snapshot, never twice", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await repo.getProfitabilitySeries(COMPANY, WINDOW, "day");
+    const { sql } = bucketsSql(queryRaw);
+    expect(sql).toContain("wholesale_cost_minor");
+    expect(sql).toContain("cost_snapshot");
+    // Accruals are already in the order cost; only adjustments are added by date.
+    expect(sql).toContain("v.kind = 'adjustment'");
   });
 
   it("defaults to zero with no activity", async () => {
-    const { repo, models, queryRaw } = makeRepo();
-    queryRaw.mockResolvedValueOnce([]);
-    models.order.aggregate.mockResolvedValueOnce({ _sum: { collectedAmount: null } });
-    models.orderItem.findMany.mockResolvedValueOnce([]);
-    models.expense.aggregate.mockResolvedValueOnce({ _sum: { amountMinor: null } });
-
-    const facts = await repo.getProfitabilityFacts(COMPANY, WINDOW);
-    expect(facts).toEqual({ collectedMinor: 0, cogsMinor: 0, expensesMinor: 0 });
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    expect(await repo.getProfitabilityFacts(COMPANY, WINDOW)).toEqual({
+      revenueMinor: 0,
+      cogsMinor: 0,
+      expensesMinor: 0,
+    });
   });
 });

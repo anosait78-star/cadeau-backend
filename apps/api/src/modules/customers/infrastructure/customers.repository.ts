@@ -540,7 +540,8 @@ export class CustomersRepository implements CustomersRepositoryPort {
    */
   private async recomputeKpis(tx: Tx, companyId: string, customerId: string): Promise<void> {
     const stats = await tx.order.aggregate({
-      where: { companyId, customerId, status: { not: "cancelled" } },
+      // Neither a cancelled nor a `test` order is something the customer bought.
+      where: { companyId, customerId, status: { notIn: ["cancelled", "test"] } },
       _count: { _all: true },
       _sum: { collectedAmount: true },
       _max: { createdAt: true },

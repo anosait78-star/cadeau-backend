@@ -26,4 +26,6 @@ export const ORDER_STATUS_TONE: Readonly<Record<OrderStatus, BadgeTone>> = {
   cancelled: "destructive",
   returned: "destructive",
   exchanged: "warning",
+  // A test order is set aside, not a failure: neutral, not destructive.
+  test: "neutral",
 };

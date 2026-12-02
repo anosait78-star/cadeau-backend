@@ -6,14 +6,62 @@ import {
   isValidFollowUpState,
   isValidStatus,
   nextStates,
+  NON_COUNTING_STATUSES,
   ORDER_STATUSES,
   requiresReason,
   stockEffectOf,
 } from "./order-status";
 
+describe("the test status (an order used to try the system out)", () => {
+  it("can be reached from every state that can still be cancelled — before shipping", () => {
+    for (const from of [
+      "new",
+      "confirming",
+      "processing",
+      "incomplete",
+      "ready",
+      "postponed",
+    ] as const) {
+      expect(canTransition(from, "test")).toBe(true);
+    }
+  });
+
+  it("cannot be reached once the order has shipped, so nothing real is undone", () => {
+    for (const from of [
+      "shipped",
+      "delivered",
+      "completed",
+      "returned",
+      "cancelled",
+      "exchanged",
+    ] as const) {
+      expect(canTransition(from, "test")).toBe(false);
+    }
+  });
+
+  it("is terminal, like cancelled", () => {
+    expect(nextStates("test")).toEqual([]);
+  });
+
+  it("gives reserved stock back, exactly like a cancellation", () => {
+    expect(stockEffectOf("processing", "test")).toBe("release");
+    expect(stockEffectOf("ready", "test")).toBe("release");
+    expect(stockEffectOf("new", "test")).toBe("none");
+  });
+
+  it("needs no cancel reason", () => {
+    expect(requiresReason("test")).toBe(false);
+  });
+
+  it("is one of the statuses that never count — with cancelled and returned", () => {
+    expect(NON_COUNTING_STATUSES).toEqual(["cancelled", "returned", "test"]);
+  });
+});
+
 describe("order state machine", () => {
-  it("recognizes the 12 lifecycle states", () => {
-    expect(ORDER_STATUSES).toHaveLength(12);
+  it("recognizes the 13 lifecycle states, test included", () => {
+    expect(ORDER_STATUSES).toHaveLength(13);
+    expect(isValidStatus("test")).toBe(true);
     expect(isValidStatus("processing")).toBe(true);
     expect(isValidStatus("nope")).toBe(false);
   });

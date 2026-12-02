@@ -21,6 +21,7 @@ import type {
   ProductWithVariants,
   SellableVariantView,
   VendorProductView,
+  WarehouseProductView,
 } from "../../domain/product.entity";
 
 // ---- Request DTOs ----------------------------------------------------------
@@ -528,6 +529,30 @@ export class VendorProductDto {
 }
 
 /** Envelope for a vendor's own product list. */
+/** A vendor warehouse's product as the company sees it: both prices. */
+export class WarehouseProductDto extends VendorProductDto {
+  @ApiProperty({ example: 15000, description: "Lowest store selling price, integer minor units." })
+  sellingPriceMinor!: number;
+
+  static fromCompany(view: WarehouseProductView): WarehouseProductDto {
+    const dto = Object.assign(new WarehouseProductDto(), VendorProductDto.from(view));
+    dto.sellingPriceMinor = view.sellingPriceMinor;
+    return dto;
+  }
+}
+
+/** `GET /v1/products/by-warehouse/{warehouseId}`. */
+export class WarehouseProductListDto {
+  @ApiProperty({ type: [WarehouseProductDto] })
+  data!: WarehouseProductDto[];
+
+  static from(products: readonly WarehouseProductView[]): WarehouseProductListDto {
+    const dto = new WarehouseProductListDto();
+    dto.data = products.map((p) => WarehouseProductDto.fromCompany(p));
+    return dto;
+  }
+}
+
 export class VendorProductListDto {
   @ApiProperty({ type: [VendorProductDto] })
   data!: VendorProductDto[];

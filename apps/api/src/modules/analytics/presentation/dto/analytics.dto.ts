@@ -280,14 +280,19 @@ export class StaffSummaryDto {
 
 /** Net-income-on-collected for one period. */
 export class ProfitabilityPeriodDto {
-  @ApiProperty({ example: 1500000, description: "Integer minor units." }) collectedMinor!: number;
+  @ApiProperty({
+    example: 1500000,
+    description:
+      "Recognised revenue, integer minor units: orders that became ready (goods + shipping), net of those later cancelled, returned or marked test.",
+  })
+  revenueMinor!: number;
   @ApiProperty({ example: 600000, description: "Integer minor units." }) cogsMinor!: number;
   @ApiProperty({ example: 200000, description: "Integer minor units." }) expensesMinor!: number;
   @ApiProperty({ example: 700000, description: "Integer minor units." }) netIncomeMinor!: number;
 
   static from(view: ProfitabilityPeriod): ProfitabilityPeriodDto {
     const dto = new ProfitabilityPeriodDto();
-    dto.collectedMinor = view.collectedMinor;
+    dto.revenueMinor = view.revenueMinor;
     dto.cogsMinor = view.cogsMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;
@@ -303,7 +308,7 @@ export class ProfitabilityPointDto extends ProfitabilityPeriodDto {
   static fromPoint(view: ProfitabilityPoint): ProfitabilityPointDto {
     const dto = new ProfitabilityPointDto();
     dto.bucket = view.bucket;
-    dto.collectedMinor = view.collectedMinor;
+    dto.revenueMinor = view.revenueMinor;
     dto.cogsMinor = view.cogsMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;
@@ -311,7 +316,7 @@ export class ProfitabilityPointDto extends ProfitabilityPeriodDto {
   }
 }
 
-/** Net income on collected, current + preceding window (`GET /v1/analytics/profitability`, D4). */
+/** Net income on recognised revenue, current + preceding window (`GET /v1/analytics/profitability`). */
 export class ProfitabilitySummaryDto {
   @ApiProperty({ type: ProfitabilityPeriodDto })
   current!: ProfitabilityPeriodDto;

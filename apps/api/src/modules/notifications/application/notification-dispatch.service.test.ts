@@ -306,6 +306,17 @@ describe("NotificationDispatchService", () => {
       });
     });
 
+    it("never messages the customer when an order is marked a test", async () => {
+      const event = statusChangedEvent();
+      await h.handlers.get("order.status_changed")?.({
+        ...event,
+        payload: { ...event.payload, fromStatus: "new", toStatus: "test" },
+      });
+      // The team still hears about it; the customer must not.
+      expect(h.repo.create).toHaveBeenCalled();
+      expect(h.customerMessaging.send).not.toHaveBeenCalled();
+    });
+
     it("keeps a status change to the assignee, without asking for the wider audience", async () => {
       await h.handlers.get("order.status_changed")?.(statusChangedEvent());
       expect(h.orderFacts.listNewOrderRecipients).not.toHaveBeenCalled();

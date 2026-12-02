@@ -11,18 +11,19 @@ import type { TranslationKey } from "@/i18n/dictionaries";
 
 /** All valid next states per current state (mirrors the server state machine). */
 export const TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
-  new: ["confirming", "processing", "cancelled", "postponed"],
-  confirming: ["processing", "incomplete", "cancelled", "postponed"],
-  processing: ["incomplete", "ready", "cancelled", "postponed"],
-  incomplete: ["processing", "ready", "cancelled", "postponed"],
-  ready: ["shipped", "cancelled", "postponed"],
+  new: ["confirming", "processing", "cancelled", "postponed", "test"],
+  confirming: ["processing", "incomplete", "cancelled", "postponed", "test"],
+  processing: ["incomplete", "ready", "cancelled", "postponed", "test"],
+  incomplete: ["processing", "ready", "cancelled", "postponed", "test"],
+  ready: ["shipped", "cancelled", "postponed", "test"],
   shipped: ["delivered", "returned", "postponed"],
   delivered: ["completed", "returned", "exchanged"],
   completed: ["returned", "exchanged"],
-  postponed: ["new", "confirming", "processing", "ready", "cancelled"],
+  postponed: ["new", "confirming", "processing", "ready", "cancelled", "test"],
   cancelled: [],
   returned: ["exchanged"],
   exchanged: [],
+  test: [],
 };
 
 /**

@@ -230,3 +230,22 @@ export function importProducts(
     body: { csv, mapping },
   });
 }
+
+/** A product stocked in one vendor warehouse, as the company sees it (both prices). */
+export interface WarehouseProduct {
+  readonly id: string;
+  readonly name: string;
+  readonly imageUrl: string | null;
+  /** What we pay the vendor per unit; null while unpriced. */
+  readonly wholesaleCostMinor: number | null;
+  /** What the store sells it for (lowest variant). */
+  readonly sellingPriceMinor: number;
+  readonly availableQuantity: number;
+}
+
+/** `GET /v1/products/by-warehouse/{warehouseId}` — `products.read`. */
+export function listWarehouseProducts(warehouseId: string): Promise<{ data: WarehouseProduct[] }> {
+  return apiFetch<{ data: WarehouseProduct[] }>(
+    `/products/by-warehouse/${encodeURIComponent(warehouseId)}`,
+  );
+}

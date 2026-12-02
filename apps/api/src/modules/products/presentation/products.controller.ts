@@ -42,6 +42,7 @@ import {
   UpdateVariantDto,
   VariantListDto,
   SellableVariantListDto,
+  WarehouseProductListDto,
 } from "./dto/products.dto";
 
 const PRODUCTS_FEATURE = "products";
@@ -89,6 +90,22 @@ export class ProductsController {
   ): Promise<SellableVariantListDto> {
     return SellableVariantListDto.from(
       await this.service.searchSellableVariants(principal, rawQuery),
+    );
+  }
+
+  @Get("by-warehouse/:warehouseId")
+  @RequireCapability({ feature: PRODUCTS_FEATURE, permission: "products.read" })
+  @ApiOperation({
+    summary: "Products stocked in one vendor warehouse (company view, both prices)",
+    operationId: "listProductsByWarehouse",
+  })
+  @ApiOkResponse({ type: WarehouseProductListDto })
+  async listByWarehouse(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("warehouseId", ParseUUIDPipe) warehouseId: string,
+  ): Promise<WarehouseProductListDto> {
+    return WarehouseProductListDto.from(
+      await this.service.listWarehouseProducts(principal, warehouseId),
     );
   }
 

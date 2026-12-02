@@ -31,9 +31,9 @@ function percentChange(current: number, previous: number): number | null {
   return ((current - previous) / previous) * 100;
 }
 
-/** Net income as a share of what was collected; `null` when nothing was. */
-function marginPct(collectedMinor: number, netIncomeMinor: number): number | null {
-  return collectedMinor === 0 ? null : (netIncomeMinor / collectedMinor) * 100;
+/** Net income as a share of revenue; `null` when there was none. */
+function marginPct(revenueMinor: number, netIncomeMinor: number): number | null {
+  return revenueMinor === 0 ? null : (netIncomeMinor / revenueMinor) * 100;
 }
 
 /** Whole months the window spans, never less than one, for the monthly averages. */
@@ -45,7 +45,7 @@ function monthsInWindow(win: AnalyticsWindow): number {
 
 /**
  * Profitability for the picked window (`GET /v1/analytics/profitability`):
- * net income on collected − COGS − expenses (D4), the same figures split by
+ * net income = revenue − COGS − expenses (revenue counts once an order is ready), the same figures split by
  * the toolbar's granularity as a chart, and how the money divides.
  */
 export function ProfitabilityTab({ window: win }: { readonly window: AnalyticsWindow }): ReactNode {
@@ -103,8 +103,8 @@ function ProfitStats({ summary }: { readonly summary: ProfitabilitySummary | nul
 
   const { current, previous } = summary;
   const vsPrevious = t("analytics.vsPrevious");
-  const margin = marginPct(current.collectedMinor, current.netIncomeMinor);
-  const previousMargin = marginPct(previous.collectedMinor, previous.netIncomeMinor);
+  const margin = marginPct(current.revenueMinor, current.netIncomeMinor);
+  const previousMargin = marginPct(previous.revenueMinor, previous.netIncomeMinor);
 
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
@@ -120,8 +120,8 @@ function ProfitStats({ summary }: { readonly summary: ProfitabilitySummary | nul
         tone="info"
         icon={ShoppingCart}
         label={t("analytics.profitability.sales")}
-        value={<MoneyValue minor={current.collectedMinor} locale={locale} unit={unit} />}
-        pill={growthPill(percentChange(current.collectedMinor, previous.collectedMinor), locale)}
+        value={<MoneyValue minor={current.revenueMinor} locale={locale} unit={unit} />}
+        pill={growthPill(percentChange(current.revenueMinor, previous.revenueMinor), locale)}
         hint={vsPrevious}
       />
       <StatCard
@@ -227,7 +227,7 @@ function TrendChart({
    * rounded out to clean steps, and always includes zero.
    */
   const values = series.flatMap((point) => [
-    point.collectedMinor / 100,
+    point.revenueMinor / 100,
     point.expensesMinor / 100,
     point.netIncomeMinor / 100,
   ]);
@@ -319,7 +319,7 @@ function TrendChart({
         {series.map((point) => (
           <li key={point.bucket}>
             {bucketLabel(point.bucket, granularity, locale)}: {t("analytics.profitability.sales")}{" "}
-            {formatMoney(point.collectedMinor, locale)}, {t("analytics.profitability.expenses")}{" "}
+            {formatMoney(point.revenueMinor, locale)}, {t("analytics.profitability.expenses")}{" "}
             {formatMoney(point.expensesMinor, locale)}, {t("analytics.profitability.netIncome")}{" "}
             {formatMoney(point.netIncomeMinor, locale)}
           </li>
@@ -345,7 +345,7 @@ function Bucket({
   const bars = [
     {
       key: "sales",
-      minor: point.collectedMinor,
+      minor: point.revenueMinor,
       className: "bg-success/80",
       label: t("analytics.profitability.sales"),
     },
@@ -422,7 +422,7 @@ function SplitPanel({ summary }: { readonly summary: ProfitabilitySummary | null
     {
       key: "sales",
       label: t("analytics.profitability.sales"),
-      minor: summary.current.collectedMinor,
+      minor: summary.current.revenueMinor,
       color: "var(--success)",
     },
   ];
@@ -540,15 +540,15 @@ function IndicatorsPanel({
     );
   }
 
-  const { collectedMinor, cogsMinor, expensesMinor, netIncomeMinor } = summary.current;
-  const margin = marginPct(collectedMinor, netIncomeMinor);
+  const { revenueMinor, cogsMinor, expensesMinor, netIncomeMinor } = summary.current;
+  const margin = marginPct(revenueMinor, netIncomeMinor);
   /*
    * Break-even: expenses ÷ the contribution margin — the share of a sale left
    * after the goods it moved are paid for. With nothing sold there is no
    * margin to divide by, and with none of a sale left over no amount of sales
    * would ever cover the expenses; both read as a dash.
    */
-  const contribution = collectedMinor === 0 ? 0 : (collectedMinor - cogsMinor) / collectedMinor;
+  const contribution = revenueMinor === 0 ? 0 : (revenueMinor - cogsMinor) / revenueMinor;
   const breakEvenMinor = contribution > 0 ? expensesMinor / contribution : null;
 
   return (

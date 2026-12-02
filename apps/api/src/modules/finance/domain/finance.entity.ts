@@ -324,10 +324,23 @@ export interface ExpenseSummaryView {
 }
 
 /** A computed P&L summary over one date range. */
+/**
+ * One P&L period (2026-12-02). Revenue is recognised when an order becomes
+ * READY and reversed — with its cost — in the period it is later cancelled,
+ * returned or marked a test; the figures below are already net of those
+ * reversals. No invoices are involved.
+ */
 export interface PnlPeriodView {
+  /** Goods sold: subtotal − discount + gift wrap, net of reversals. */
   readonly revenueMinor: number;
+  /** Shipping fees charged to customers, net of reversals. */
+  readonly shippingRevenueMinor: number;
+  /** Revenue (goods + shipping) taken back this period — shown, already netted above. */
+  readonly reversalsMinor: number;
+  /** Cost of those same orders' lines (wholesale for vendor lines), net, plus vendor adjustments. */
   readonly cogsMinor: number;
   readonly expensesMinor: number;
+  /** revenue + shipping − COGS − expenses. */
   readonly netIncomeMinor: number;
 }
 

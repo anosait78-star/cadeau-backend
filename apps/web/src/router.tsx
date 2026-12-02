@@ -9,6 +9,7 @@ import { DashboardPage } from "@/pages/dashboard/dashboard-page";
 import { FinancePage } from "@/pages/finance/finance-page";
 import { InventoryPage } from "@/pages/inventory/inventory-page";
 import { VendorWarehousesPage } from "@/pages/warehouses/vendor-warehouses-page";
+import { VendorDetailPage } from "@/pages/warehouses/vendor-detail-page";
 import { MasterDataPage } from "@/pages/master-data/master-data-page";
 import { OrdersPage } from "@/pages/orders/orders-page";
 import { ProductsPage } from "@/pages/products/products-page";
@@ -65,6 +66,7 @@ export const router = createBrowserRouter([
           { path: "products", element: <ProductsPage /> },
           { path: "inventory", element: <InventoryPage /> },
           { path: "vendor-warehouses", element: <VendorWarehousesPage /> },
+          { path: "vendor-warehouses/:warehouseId", element: <VendorDetailPage /> },
           { path: "finance", element: <FinancePage /> },
           { path: "analytics", element: <AnalyticsPage /> },
           { path: "master-data", element: <MasterDataPage /> },

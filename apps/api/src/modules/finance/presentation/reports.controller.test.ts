@@ -26,6 +26,8 @@ function pnl(): PnlReportView {
   return {
     current: {
       revenueMinor: 100000,
+      shippingRevenueMinor: 0,
+      reversalsMinor: 0,
       cogsMinor: 40000,
       expensesMinor: 10000,
       netIncomeMinor: 50000,

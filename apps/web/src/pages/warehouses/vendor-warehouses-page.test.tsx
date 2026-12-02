@@ -113,6 +113,12 @@ describe("VendorWarehousesPage", () => {
     expect(screen.getByText("You do not have access to inventory.")).toBeInTheDocument();
   });
 
+  it("names its first tab Vendors (the page title shares the same label)", async () => {
+    renderPage(["inventory", "messaging"], ["inventory.read", "messaging.read"]);
+    await screen.findByText("Depot");
+    expect(screen.getByRole("tab", { name: "Vendors" })).toBeInTheDocument();
+  });
+
   it("lists warehouses alphabetically by name", async () => {
     renderPage();
     await screen.findByText("Depot");

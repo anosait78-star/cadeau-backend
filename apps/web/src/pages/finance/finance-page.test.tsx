@@ -318,6 +318,8 @@ function buildFetchMock() {
         json(200, {
           current: {
             revenueMinor: 100000,
+            shippingRevenueMinor: 12300,
+            reversalsMinor: 4560,
             cogsMinor: 40000,
             expensesMinor: 20000,
             netIncomeMinor: 40000,
@@ -326,6 +328,8 @@ function buildFetchMock() {
             ? {
                 previous: {
                   revenueMinor: 80000,
+                  shippingRevenueMinor: 0,
+                  reversalsMinor: 0,
                   cogsMinor: 30000,
                   expensesMinor: 15000,
                   netIncomeMinor: 35000,
@@ -714,6 +718,16 @@ describe("FinancePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Load" }));
     expect(await screen.findByText("Cash center")).toBeInTheDocument();
     expect(await screen.findByText("Profit & loss")).toBeInTheDocument();
+  });
+
+  it("shows shipping revenue and reversals as their own P&L lines", async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Cash center & P&L" }));
+    await userEvent.click(screen.getByRole("button", { name: "Load" }));
+    expect(await screen.findByText("Shipping revenue")).toBeInTheDocument();
+    expect(screen.getByText("Returned or cancelled after ready")).toBeInTheDocument();
+    expect(screen.getByText("123.00")).toBeInTheDocument();
+    expect(screen.getByText("45.60")).toBeInTheDocument();
   });
 
   it("loads a comparison range and shows the previous period", async () => {

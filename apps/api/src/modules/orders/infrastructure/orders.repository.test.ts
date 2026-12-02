@@ -229,8 +229,12 @@ describe("OrdersRepository — create", () => {
     const itemData = models.orderItem.create.mock.calls[0]![0].data as Record<string, unknown>;
     expect(itemData["costSnapshot"]).toBe(8000n);
 
-    // KPIs recomputed for the customer in the same transaction.
+    // KPIs recomputed for the customer in the same transaction — never
+    // counting a cancelled or a test order.
     expect(models.customer.updateMany).toHaveBeenCalled();
+    expect(models.order.aggregate.mock.calls[0]![0].where.status).toEqual({
+      notIn: ["cancelled", "test"],
+    });
     expect(order.id).toBe("o1");
   });
 

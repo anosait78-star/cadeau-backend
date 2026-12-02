@@ -81,6 +81,16 @@ export interface VendorProductView {
 }
 
 /**
+ * A product stocked in one vendor's warehouse, as the COMPANY sees it (the
+ * vendor detail page): the vendor's own view plus the store's selling price.
+ * Never returned to a vendor — they get {@link VendorProductView} only.
+ */
+export interface WarehouseProductView extends VendorProductView {
+  /** Lowest store selling price among those variants, integer minor units. */
+  readonly sellingPriceMinor: number;
+}
+
+/**
  * One sellable variant, already joined to its product — a row of the order
  * form's product picker.
  *
