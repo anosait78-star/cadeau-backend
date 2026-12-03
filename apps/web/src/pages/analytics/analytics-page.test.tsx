@@ -80,12 +80,20 @@ const PROFITABILITY = {
   current: {
     revenueMinor: 100000,
     cogsMinor: 40000,
+    vendorDuesMinor: 30000,
+    netRevenueMinor: 70000,
+    shippingCostMinor: 1100,
+    grossProfitMinor: 55500,
     expensesMinor: 20000,
     netIncomeMinor: 40000,
   },
   previous: {
     revenueMinor: 80000,
     cogsMinor: 30000,
+    vendorDuesMinor: 30000,
+    netRevenueMinor: 50000,
+    shippingCostMinor: 1100,
+    grossProfitMinor: 55500,
     expensesMinor: 20000,
     netIncomeMinor: 30000,
   },
@@ -95,6 +103,10 @@ const PROFITABILITY = {
       bucket: "2026-01-01T00:00:00.000Z",
       revenueMinor: 100000,
       cogsMinor: 40000,
+      vendorDuesMinor: 30000,
+      netRevenueMinor: 70000,
+      shippingCostMinor: 1100,
+      grossProfitMinor: 55500,
       expensesMinor: 20000,
       netIncomeMinor: 40000,
     },
@@ -177,6 +189,10 @@ describe("AnalyticsPage", () => {
     );
     await waitFor(() => expect(screen.getByText("Break-even point")).toBeTruthy());
     expect(screen.getAllByText("400.00").length).toBeGreaterThan(0);
+    // Order value, what vendors take, and what shipping cost us.
+    for (const figure of ["1,000.00", "300.00", "11.00", "555.00"]) {
+      expect(screen.getAllByText(figure).length).toBeGreaterThan(0);
+    }
   });
 
   it("opens the tab named in the query string", async () => {
@@ -230,9 +246,9 @@ describe("AnalyticsPage", () => {
     await userEvent.setup().click(screen.getByRole("tab", { name: "Profitability" }));
 
     const split = await screen.findByRole("region", { name: "How the money divides" });
-    // Sales 1,000.00 and expenses 200.00, totalling 1,200.00 in the middle.
-    expect(within(split).getByText("1,200.00")).toBeTruthy();
-    expect(within(split).getByText("83%")).toBeTruthy();
-    expect(within(split).getByText("17%")).toBeTruthy();
+    // Net revenue 700.00 and expenses 200.00, totalling 900.00 in the middle.
+    expect(within(split).getByText("900.00")).toBeTruthy();
+    expect(within(split).getByText("78%")).toBeTruthy();
+    expect(within(split).getByText("22%")).toBeTruthy();
   });
 });

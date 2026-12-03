@@ -4,7 +4,9 @@ import {
   Percent,
   PieChart,
   ShoppingCart,
+  Store,
   TrendingUp,
+  Truck,
   Wallet,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -31,9 +33,9 @@ function percentChange(current: number, previous: number): number | null {
   return ((current - previous) / previous) * 100;
 }
 
-/** Net income as a share of revenue; `null` when there was none. */
-function marginPct(revenueMinor: number, netIncomeMinor: number): number | null {
-  return revenueMinor === 0 ? null : (netIncomeMinor / revenueMinor) * 100;
+/** Net income as a share of net revenue; `null` when there was none. */
+function marginPct(netRevenueMinor: number, netIncomeMinor: number): number | null {
+  return netRevenueMinor === 0 ? null : (netIncomeMinor / netRevenueMinor) * 100;
 }
 
 /** Whole months the window spans, never less than one, for the monthly averages. */
@@ -45,7 +47,8 @@ function monthsInWindow(win: AnalyticsWindow): number {
 
 /**
  * Profitability for the picked window (`GET /v1/analytics/profitability`):
- * net income = revenue − COGS − expenses (revenue counts once an order is ready), the same figures split by
+ * net income = revenue − COGS − shipping cost − expenses (revenue counts once an
+ * order is ready, and is shown net of what vendors are owed), the same figures split by
  * the toolbar's granularity as a chart, and how the money divides.
  */
 export function ProfitabilityTab({ window: win }: { readonly window: AnalyticsWindow }): ReactNode {
@@ -103,8 +106,8 @@ function ProfitStats({ summary }: { readonly summary: ProfitabilitySummary | nul
 
   const { current, previous } = summary;
   const vsPrevious = t("analytics.vsPrevious");
-  const margin = marginPct(current.revenueMinor, current.netIncomeMinor);
-  const previousMargin = marginPct(previous.revenueMinor, previous.netIncomeMinor);
+  const margin = marginPct(current.netRevenueMinor, current.netIncomeMinor);
+  const previousMargin = marginPct(previous.netRevenueMinor, previous.netIncomeMinor);
 
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
@@ -120,8 +123,8 @@ function ProfitStats({ summary }: { readonly summary: ProfitabilitySummary | nul
         tone="info"
         icon={ShoppingCart}
         label={t("analytics.profitability.sales")}
-        value={<MoneyValue minor={current.revenueMinor} locale={locale} unit={unit} />}
-        pill={growthPill(percentChange(current.revenueMinor, previous.revenueMinor), locale)}
+        value={<MoneyValue minor={current.netRevenueMinor} locale={locale} unit={unit} />}
+        pill={growthPill(percentChange(current.netRevenueMinor, previous.netRevenueMinor), locale)}
         hint={vsPrevious}
       />
       <StatCard
@@ -227,7 +230,7 @@ function TrendChart({
    * rounded out to clean steps, and always includes zero.
    */
   const values = series.flatMap((point) => [
-    point.revenueMinor / 100,
+    point.netRevenueMinor / 100,
     point.expensesMinor / 100,
     point.netIncomeMinor / 100,
   ]);
@@ -319,7 +322,7 @@ function TrendChart({
         {series.map((point) => (
           <li key={point.bucket}>
             {bucketLabel(point.bucket, granularity, locale)}: {t("analytics.profitability.sales")}{" "}
-            {formatMoney(point.revenueMinor, locale)}, {t("analytics.profitability.expenses")}{" "}
+            {formatMoney(point.netRevenueMinor, locale)}, {t("analytics.profitability.expenses")}{" "}
             {formatMoney(point.expensesMinor, locale)}, {t("analytics.profitability.netIncome")}{" "}
             {formatMoney(point.netIncomeMinor, locale)}
           </li>
@@ -345,7 +348,7 @@ function Bucket({
   const bars = [
     {
       key: "sales",
-      minor: point.revenueMinor,
+      minor: point.netRevenueMinor,
       className: "bg-success/80",
       label: t("analytics.profitability.sales"),
     },
@@ -422,7 +425,7 @@ function SplitPanel({ summary }: { readonly summary: ProfitabilitySummary | null
     {
       key: "sales",
       label: t("analytics.profitability.sales"),
-      minor: summary.current.revenueMinor,
+      minor: summary.current.netRevenueMinor,
       color: "var(--success)",
     },
   ];
@@ -514,7 +517,8 @@ function SplitPanel({ summary }: { readonly summary: ProfitabilitySummary | null
 }
 
 /**
- * Four derived readings the headline cards do not carry: the monthly run
+ * The readings the headline cards do not carry: how order value becomes gross
+ * profit, the monthly run
  * rates, the margin, and the sales it would take to cover the window's
  * expenses once the goods themselves are paid for.
  */
@@ -540,16 +544,23 @@ function IndicatorsPanel({
     );
   }
 
-  const { revenueMinor, cogsMinor, expensesMinor, netIncomeMinor } = summary.current;
-  const margin = marginPct(revenueMinor, netIncomeMinor);
+  const { revenueMinor, vendorDuesMinor, netRevenueMinor, shippingCostMinor } = summary.current;
+  const { grossProfitMinor, expensesMinor, netIncomeMinor } = summary.current;
+  const margin = marginPct(netRevenueMinor, netIncomeMinor);
   /*
-   * Break-even: expenses ÷ the contribution margin — the share of a sale left
-   * after the goods it moved are paid for. With nothing sold there is no
+   * Break-even: expenses ÷ the contribution margin — the share of net
+   * revenue left after goods and shipping are paid for. With nothing sold there is no
    * margin to divide by, and with none of a sale left over no amount of sales
    * would ever cover the expenses; both read as a dash.
    */
-  const contribution = revenueMinor === 0 ? 0 : (revenueMinor - cogsMinor) / revenueMinor;
+  const contribution = netRevenueMinor === 0 ? 0 : grossProfitMinor / netRevenueMinor;
   const breakEvenMinor = contribution > 0 ? expensesMinor / contribution : null;
+  const breakdown = [
+    { key: "orderValue", tone: "info", icon: ShoppingCart, minor: revenueMinor },
+    { key: "vendorDues", tone: "violet", icon: Store, minor: vendorDuesMinor },
+    { key: "shippingCost", tone: "primary", icon: Truck, minor: shippingCostMinor },
+    { key: "grossProfit", tone: "success", icon: Coins, minor: grossProfitMinor },
+  ] as const;
 
   return (
     <PanelCard
@@ -557,6 +568,16 @@ function IndicatorsPanel({
       hint={t("analytics.profitability.indicators.hint")}
     >
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        {breakdown.map((item) => (
+          <StatCard
+            key={item.key}
+            tone={item.tone}
+            icon={item.icon}
+            label={t(`analytics.profitability.indicators.${item.key}`)}
+            value={<MoneyValue minor={item.minor} locale={locale} unit={unit} />}
+            hint={t(`analytics.profitability.indicators.${item.key}Hint`)}
+          />
+        ))}
         <StatCard
           tone="success"
           icon={TrendingUp}

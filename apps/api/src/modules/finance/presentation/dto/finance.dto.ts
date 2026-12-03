@@ -1138,8 +1138,29 @@ export class PnlPeriodDto {
   })
   reversalsMinor!: number;
 
-  @ApiProperty({ example: 200000, description: "Integer minor units." })
+  @ApiProperty({
+    example: 150000,
+    description: "Owed to vendors for those orders (wholesale), net, plus manual corrections.",
+  })
+  vendorDuesMinor!: number;
+
+  @ApiProperty({ example: 390000, description: "Revenue + shipping revenue − vendor dues." })
+  netRevenueMinor!: number;
+
+  @ApiProperty({ example: 50000, description: "Cost of the company's own lines, net." })
+  ownCostMinor!: number;
+
+  @ApiProperty({ example: 200000, description: "Vendor dues + own cost, integer minor units." })
   cogsMinor!: number;
+
+  @ApiProperty({
+    example: 40000,
+    description: "Carrier cost of shipments created in the period; cancelled ones excluded.",
+  })
+  shippingCostMinor!: number;
+
+  @ApiProperty({ example: 300000, description: "Net revenue − own cost − shipping cost." })
+  grossProfitMinor!: number;
 
   @ApiProperty({ example: 80000, description: "Integer minor units." })
   expensesMinor!: number;
@@ -1147,14 +1168,26 @@ export class PnlPeriodDto {
   @ApiProperty({ example: 220000, description: "Integer minor units." })
   netIncomeMinor!: number;
 
+  @ApiProperty({
+    example: 0,
+    description: "Vendor order lines counted at zero cost because no wholesale price is set.",
+  })
+  unpricedVendorLines!: number;
+
   static from(view: PnlPeriodView): PnlPeriodDto {
     const dto = new PnlPeriodDto();
     dto.revenueMinor = view.revenueMinor;
     dto.shippingRevenueMinor = view.shippingRevenueMinor;
     dto.reversalsMinor = view.reversalsMinor;
+    dto.vendorDuesMinor = view.vendorDuesMinor;
+    dto.netRevenueMinor = view.netRevenueMinor;
+    dto.ownCostMinor = view.ownCostMinor;
     dto.cogsMinor = view.cogsMinor;
+    dto.shippingCostMinor = view.shippingCostMinor;
+    dto.grossProfitMinor = view.grossProfitMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;
+    dto.unpricedVendorLines = view.unpricedVendorLines;
     return dto;
   }
 }

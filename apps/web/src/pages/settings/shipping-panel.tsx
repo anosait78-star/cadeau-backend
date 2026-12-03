@@ -16,7 +16,9 @@ import {
 import {
   connectCarrier,
   disconnectCarrier,
+  getShippingSettings,
   listCarriers,
+  updateShippingSettings,
   type Carrier,
 } from "@/features/shipping/shipping-api";
 import { useI18n } from "@/i18n/i18n-provider";
@@ -34,16 +36,138 @@ type CarriersState =
 
 /**
  * Shipping settings (settings tab): tenant shipping zones (master-data
- * `shipping-zones`, EPIC-7) and the carriers available through the
+ * `shipping-zones`, EPIC-7), the shipping defaults, and the carriers available through the
  * carrier-abstraction (EPIC-12 — today: `manual` only, read-only here).
  */
 export function ShippingPanel(): ReactNode {
   return (
     <div className="flex flex-col gap-6">
+      <ShippingDefaultsCard />
       <ShippingZonesCard />
       <CarriersCard />
     </div>
   );
+}
+
+/**
+ * Two separate figures: what the carrier charges us (stamped on every new
+ * shipment) and what the customer pays on a manual order (prefills its form).
+ */
+function ShippingDefaultsCard(): ReactNode {
+  const { t } = useI18n();
+  const [state, setState] = useState<"loading" | "error" | "ready">("loading");
+  const [value, setValue] = useState("");
+  const [price, setPrice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<"saved" | "failed" | null>(null);
+  const minor = toMinor(value);
+  const priceMinor = toMinor(price);
+
+  const load = useCallback(async (): Promise<void> => {
+    setState("loading");
+    try {
+      const settings = await getShippingSettings();
+      setValue(String(settings.defaultFeeMinor / 100));
+      setPrice(String(settings.manualOrderFeeMinor / 100));
+      setState("ready");
+    } catch {
+      setState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save = async (): Promise<void> => {
+    if (minor === null || priceMinor === null) return;
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      const saved = await updateShippingSettings({
+        defaultFeeMinor: minor,
+        manualOrderFeeMinor: priceMinor,
+      });
+      setValue(String(saved.defaultFeeMinor / 100));
+      setPrice(String(saved.manualOrderFeeMinor / 100));
+      setNotice("saved");
+    } catch {
+      setNotice("failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <PermissionGate permission="shipping.manage">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.shipping.costTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">{t("settings.shipping.costHint")}</p>
+          <p className="text-sm text-muted-foreground">{t("settings.shipping.manualPriceHint")}</p>
+          {state === "loading" ? <LoadingState /> : null}
+          {state === "error" ? <ErrorState onRetry={() => void load()} /> : null}
+          {state === "ready" ? (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1 text-sm">
+                <span>{t("settings.shipping.costLabel")}</span>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  className="max-w-[10rem]"
+                  value={value}
+                  onChange={(e) => {
+                    setValue(e.target.value);
+                    setNotice(null);
+                  }}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>{t("settings.shipping.manualPriceLabel")}</span>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  className="max-w-[10rem]"
+                  value={price}
+                  onChange={(e) => {
+                    setPrice(e.target.value);
+                    setNotice(null);
+                  }}
+                />
+              </label>
+              <Button
+                size="sm"
+                disabled={minor === null || priceMinor === null || submitting}
+                onClick={() => void save()}
+              >
+                {t("md.actions.save")}
+              </Button>
+            </div>
+          ) : null}
+          {notice === null ? null : (
+            <p
+              role="status"
+              className={notice === "failed" ? "text-sm text-destructive" : "text-sm text-success"}
+            >
+              {t(notice === "saved" ? "shipping.saved" : "settings.shipping.costFailed")}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </PermissionGate>
+  );
+}
+
+/** A typed EGP amount in piastres; null when empty, negative or not a number. */
+function toMinor(value: string): number | null {
+  const minor = Math.round(Number(value) * 100);
+  return value.trim().length > 0 && Number.isFinite(minor) && minor >= 0 ? minor : null;
 }
 
 function ShippingZonesCard(): ReactNode {

@@ -44,6 +44,7 @@ import {
 import { SALES_CHANNEL_META } from "@/features/orders/sales-channel";
 import { searchSellableVariants } from "@/features/products/products-api";
 import {
+  getShippingSettings,
   listBostaCities,
   listBostaDistricts,
   type BostaCity,
@@ -56,6 +57,9 @@ import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/format-money";
 
 const DASH = "—";
+
+/** Shipping price (EGP) shown until, or unless, the company's own setting loads. */
+const FALLBACK_SHIPPING = "80";
 
 /** The API's limit on an order's notes (`@MaxLength(2000)`); the paste box shares it. */
 const TEXT_LIMIT = 2000;
@@ -187,7 +191,10 @@ export function OrderForm({
   const [price, setPrice] = useState("0");
 
   // Section — discount, shipping & payment.
-  const [shipping, setShipping] = useState("0");
+  // null = staff have not touched it, so it follows the company's default.
+  const [typedShipping, setTypedShipping] = useState<string | null>(null);
+  const [defaultShipping, setDefaultShipping] = useState(FALLBACK_SHIPPING);
+  const shipping = typedShipping ?? defaultShipping;
   const [discount, setDiscount] = useState("0");
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("unpaid");
   const [paidAmount, setPaidAmount] = useState("0");
@@ -227,6 +234,16 @@ export function OrderForm({
         setGovernorates(page.data.map((row) => ({ id: row.id, name: String(row["name"] ?? "") }))),
       )
       .catch(() => setGovernorates([]));
+  }, []);
+
+  useEffect(() => {
+    void getShippingSettings()
+      .then((s) => {
+        if (Number.isFinite(s.manualOrderFeeMinor)) {
+          setDefaultShipping(String(s.manualOrderFeeMinor / 100));
+        }
+      })
+      .catch(() => undefined); // keep the fallback; the field stays editable
   }, []);
 
   useEffect(() => {
@@ -948,7 +965,7 @@ export function OrderForm({
                   id="order-shipping"
                   value={shipping}
                   inputMode="decimal"
-                  onChange={(e) => setShipping(e.target.value)}
+                  onChange={(e) => setTypedShipping(e.target.value)}
                   aria-label={t("orders.form.shipping")}
                 />
               </div>

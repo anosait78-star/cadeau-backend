@@ -111,10 +111,13 @@ const PNL_PAST_READY_STATUSES = [
 interface PnlOrderFactsRow {
   readonly goods_in: bigint | null;
   readonly shipping_in: bigint | null;
-  readonly cost_in: bigint | null;
+  readonly vendor_in: bigint | null;
+  readonly own_in: bigint | null;
   readonly goods_out: bigint | null;
   readonly shipping_out: bigint | null;
-  readonly cost_out: bigint | null;
+  readonly vendor_out: bigint | null;
+  readonly own_out: bigint | null;
+  readonly unpriced: bigint | null;
 }
 
 /** A decoded keyset cursor: primary sort value + id tie-breaker. */
@@ -1581,7 +1584,7 @@ export class FinanceRepository implements FinanceRepositoryPort {
   ): Promise<PnlPeriodView> {
     const range = { gte: new Date(dateFrom), lte: new Date(dateTo) };
 
-    const [facts, expenses, vendorAdjustments] = await Promise.all([
+    const [facts, expenses, vendorAdjustments, shipments] = await Promise.all([
       this.pnlOrderFacts(tx, companyId, range.gte, range.lte),
       tx.expense.aggregate({
         where: { companyId, incurredAt: range },
@@ -1594,24 +1597,44 @@ export class FinanceRepository implements FinanceRepositoryPort {
         where: { companyId, kind: "adjustment", createdAt: range },
         _sum: { amountMinor: true },
       }),
+      // What the carrier charges us, by the day the shipment was booked. A
+      // returned shipment still cost money; a cancelled one never went out.
+      tx.shipment.aggregate({
+        where: {
+          companyId,
+          createdAt: range,
+          status: { not: "cancelled" },
+          order: { status: { not: "test" } },
+        },
+        _sum: { fee: true },
+      }),
     ]);
 
     const n = (value: bigint | null | undefined): number => Number(value ?? 0n);
     const revenueMinor = n(facts?.goods_in) - n(facts?.goods_out);
     const shippingRevenueMinor = n(facts?.shipping_in) - n(facts?.shipping_out);
     const reversalsMinor = n(facts?.goods_out) + n(facts?.shipping_out);
-    const cogsMinor =
-      n(facts?.cost_in) - n(facts?.cost_out) + n(vendorAdjustments._sum.amountMinor);
+    const vendorDuesMinor =
+      n(facts?.vendor_in) - n(facts?.vendor_out) + n(vendorAdjustments._sum.amountMinor);
+    const ownCostMinor = n(facts?.own_in) - n(facts?.own_out);
+    const shippingCostMinor = n(shipments._sum.fee);
+    const netRevenueMinor = revenueMinor + shippingRevenueMinor - vendorDuesMinor;
+    const grossProfitMinor = netRevenueMinor - ownCostMinor - shippingCostMinor;
     const expensesMinor = n(expenses._sum.amountMinor);
-    const netIncomeMinor = revenueMinor + shippingRevenueMinor - cogsMinor - expensesMinor;
 
     return {
       revenueMinor,
       shippingRevenueMinor,
       reversalsMinor,
-      cogsMinor,
+      vendorDuesMinor,
+      netRevenueMinor,
+      ownCostMinor,
+      cogsMinor: vendorDuesMinor + ownCostMinor,
+      shippingCostMinor,
+      grossProfitMinor,
       expensesMinor,
-      netIncomeMinor,
+      netIncomeMinor: grossProfitMinor - expensesMinor,
+      unpricedVendorLines: n(facts?.unpriced),
     };
   }
 
@@ -1655,31 +1678,45 @@ export class FinanceRepository implements FinanceRepositoryPort {
                  WHERE a.order_id = r.id AND a.kind = 'status_changed'
                    AND a.to_value IN (${Prisma.join(PNL_REVERSE_STATUSES)})
                    AND a.created_at >= r.ready_at) AS undone_at,
-               (SELECT COALESCE(sum(
-                         CASE WHEN EXISTS (
-                                SELECT 1 FROM public.company_members m
+               c.vendor_cost, c.own_cost, c.unpriced
+          FROM recognised r
+          LEFT JOIN LATERAL (
+            SELECT COALESCE(sum(l.unit_cost * l.quantity) FILTER (WHERE l.is_vendor), 0) AS vendor_cost,
+                   COALESCE(sum(l.cost_snapshot * l.quantity) FILTER (WHERE NOT l.is_vendor), 0) AS own_cost,
+                   count(*) FILTER (WHERE l.is_vendor AND l.unpriced) AS unpriced
+              FROM (
+                SELECT oi.quantity, oi.cost_snapshot,
+                       (EXISTS (SELECT 1 FROM public.company_members m
                                  WHERE m.warehouse_id = oi.warehouse_id)
-                              OR EXISTS (
-                                SELECT 1 FROM public.storefront_connection_vendor_warehouses s
-                                 WHERE s.warehouse_id = oi.warehouse_id)
-                              THEN COALESCE(
-                                (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
-                                  WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
-                                  LIMIT 1),
-                                pv.wholesale_cost_minor, 0)
-                              ELSE oi.cost_snapshot END * oi.quantity), 0)
+                        OR EXISTS (SELECT 1 FROM public.storefront_connection_vendor_warehouses s
+                                    WHERE s.warehouse_id = oi.warehouse_id)) AS is_vendor,
+                       COALESCE(
+                         (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
+                           WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
+                           LIMIT 1),
+                         pv.wholesale_cost_minor) AS unit_cost,
+                       COALESCE(
+                         (SELECT v.needs_pricing FROM public.vendor_ledger_entries v
+                           WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
+                           LIMIT 1),
+                         pv.wholesale_cost_minor IS NULL) AS unpriced
                   FROM public.order_items oi
                   JOIN public.product_variants pv ON pv.id = oi.variant_id
-                 WHERE oi.order_id = r.id) AS cost
-          FROM recognised r
+                 WHERE oi.order_id = r.id
+              ) l
+          ) c ON true
          WHERE r.ready_at IS NOT NULL
       )
       SELECT sum(goods)    FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS goods_in,
              sum(shipping) FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS shipping_in,
-             sum(cost)     FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS cost_in,
+             sum(vendor_cost) FILTER (WHERE ready_at BETWEEN ${from} AND ${to})::bigint AS vendor_in,
+             sum(own_cost) FILTER (WHERE ready_at  BETWEEN ${from} AND ${to})::bigint AS own_in,
              sum(goods)    FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS goods_out,
              sum(shipping) FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS shipping_out,
-             sum(cost)     FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS cost_out
+             sum(vendor_cost) FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS vendor_out,
+             sum(own_cost) FILTER (WHERE undone_at BETWEEN ${from} AND ${to})::bigint AS own_out,
+             sum(unpriced) FILTER (WHERE ready_at  BETWEEN ${from} AND ${to}
+                                      AND undone_at IS NULL)::bigint AS unpriced
         FROM facts`;
     return rows[0];
   }

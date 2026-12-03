@@ -55,21 +55,15 @@ function makeRepo(
   options: {
     orderStatus?: string;
     orderMissing?: boolean;
-    collectedAmount?: bigint;
     shipmentStatus?: string;
     shipmentMissing?: boolean;
-    fee?: bigint;
-    feeOrderMissing?: boolean;
   } = {},
 ) {
   const state = {
     orderStatus: options.orderStatus ?? "ready",
     orderMissing: options.orderMissing ?? false,
-    collectedAmount: options.collectedAmount ?? 10_000n,
     shipmentStatus: options.shipmentStatus ?? "created",
     shipmentMissing: options.shipmentMissing ?? false,
-    fee: options.fee ?? 0n,
-    feeOrderMissing: options.feeOrderMissing ?? false,
   };
   const models = {
     shipment: {
@@ -87,14 +81,13 @@ function makeRepo(
     orderActivity: {
       create: vi.fn().mockResolvedValue({}),
     },
+    shippingSettings: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      upsert: vi.fn().mockImplementation((args) => Promise.resolve(args.create)),
+    },
   };
   const queryRaw = vi.fn((strings: TemplateStringsArray) => {
     const sql = strings.join(" ");
-    if (sql.includes("FROM public.orders") && sql.includes("collected_amount")) {
-      return Promise.resolve(
-        state.feeOrderMissing ? [] : [{ collected_amount: state.collectedAmount }],
-      );
-    }
     if (sql.includes("FROM public.orders")) {
       return Promise.resolve(state.orderMissing ? [] : [{ id: ORDER, status: state.orderStatus }]);
     }
@@ -108,14 +101,13 @@ function makeRepo(
                 status: state.shipmentStatus,
                 order_id: ORDER,
                 tracking_number: "MAN-ABC123",
-                fee: state.fee,
               },
             ],
       );
     }
     return Promise.resolve([]);
   });
-  const txHost = { $queryRaw: queryRaw, ...models };
+  const txHost = { $queryRaw: queryRaw, $executeRaw: vi.fn().mockResolvedValue(0), ...models };
   const prisma = { $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(txHost)) };
   const carrier = makeCarrier();
   const repo = new ShippingRepository(
@@ -274,7 +266,6 @@ describe("ShippingRepository — transition", () => {
     expect(change).not.toBeNull();
     expect(change?.fromStatus).toBe("created");
     expect(change?.toStatus).toBe("picked_up");
-    expect(change?.feeDeducted).toBe(0);
     expect(models.shipment.updateMany).toHaveBeenCalled();
   });
 
@@ -312,64 +303,91 @@ describe("ShippingRepository — transition", () => {
     expect(carrier.cancelShipment).toHaveBeenCalledWith(COMPANY, "MAN-ABC123");
   });
 
-  it("deducts the fee from the order's collectedAmount on delivery (D4)", async () => {
-    const { repo, models } = makeRepo({
-      shipmentStatus: "in_transit",
-      fee: 2_500n,
-      collectedAmount: 10_000n,
-    });
-    const change = await repo.transition(actor, "s1", { toStatus: "delivered" });
-    expect(change?.feeDeducted).toBe(2500);
-    const orderUpdate = models.order.updateMany.mock.calls[0]![0] as {
-      data: { collectedAmount: { decrement: bigint } };
-    };
-    expect(orderUpdate.data.collectedAmount.decrement).toBe(2500n);
-    expect(models.orderActivity.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ kind: "payment" }) }),
-    );
-  });
-
-  it("clamps the deduction to the collected amount so it never goes negative", async () => {
-    const { repo, models } = makeRepo({
-      shipmentStatus: "in_transit",
-      fee: 5_000n,
-      collectedAmount: 1_000n,
-    });
-    const change = await repo.transition(actor, "s1", { toStatus: "delivered" });
-    expect(change?.feeDeducted).toBe(1000);
-    const orderUpdate = models.order.updateMany.mock.calls[0]![0] as {
-      data: { collectedAmount: { decrement: bigint } };
-    };
-    expect(orderUpdate.data.collectedAmount.decrement).toBe(1000n);
-  });
-
-  it("deducts nothing when the fee is zero", async () => {
-    const { repo, models } = makeRepo({ shipmentStatus: "in_transit", fee: 0n });
-    const change = await repo.transition(actor, "s1", { toStatus: "delivered" });
-    expect(change?.feeDeducted).toBe(0);
+  it("leaves the order's collected amount alone on delivery: the cash center costs the fee", async () => {
+    const { repo, models } = makeRepo({ shipmentStatus: "in_transit" });
+    await repo.transition(actor, "s1", { toStatus: "delivered" });
     expect(models.order.updateMany).not.toHaveBeenCalled();
+    expect(models.orderActivity.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("ShippingRepository — shipping cost", () => {
+  it("stamps the company's default cost on a new shipment", async () => {
+    const { repo, models } = makeRepo();
+    models.shippingSettings.findUnique.mockResolvedValueOnce({ defaultFeeMinor: 6_500n });
+    await repo.create(actor, { orderId: ORDER });
+    expect(models.shipment.create.mock.calls[0]![0].data.fee).toBe(6_500n);
   });
 
-  it("deducts nothing when the order has already collected zero", async () => {
-    const { repo, models } = makeRepo({
-      shipmentStatus: "in_transit",
-      fee: 2_500n,
-      collectedAmount: 0n,
+  it.each([
+    { channel: "storefront", shippingFee: 7_500n, fee: 7_500n, why: "its own shipping price" },
+    { channel: "storefront", shippingFee: 0n, fee: 6_500n, why: "the default on free shipping" },
+    { channel: "whatsapp", shippingFee: 8_000n, fee: 6_500n, why: "the default" },
+    { channel: null, shippingFee: 8_000n, fee: 6_500n, why: "the default" },
+  ])("costs a $channel order's shipment at $why", async ({ channel, shippingFee, fee }) => {
+    const { repo, models } = makeRepo();
+    models.order.findFirst.mockResolvedValue({
+      status: "ready",
+      salesChannel: channel,
+      shippingFee,
     });
-    const change = await repo.transition(actor, "s1", { toStatus: "delivered" });
-    expect(change?.feeDeducted).toBe(0);
-    expect(models.order.updateMany).not.toHaveBeenCalled();
+    models.shippingSettings.findUnique.mockResolvedValue({ defaultFeeMinor: 6_500n });
+    await repo.create(actor, { orderId: ORDER });
+    expect(models.shipment.create.mock.calls[0]![0].data.fee).toBe(fee);
   });
 
-  it("deducts nothing when the order can't be found for fee deduction", async () => {
-    const { repo, models } = makeRepo({
-      shipmentStatus: "in_transit",
-      fee: 2_500n,
-      feeOrderMissing: true,
+  it("stamps zero while no default is set", async () => {
+    const { repo, models } = makeRepo();
+    await repo.create(actor, { orderId: ORDER });
+    expect(models.shipment.create.mock.calls[0]![0].data.fee).toBe(0n);
+  });
+
+  it("reads the settings: cost 0 and manual-order price 80 EGP until the company sets them", async () => {
+    const { repo, models } = makeRepo();
+    expect(await repo.getSettings(COMPANY)).toEqual({
+      defaultFeeMinor: 0,
+      manualOrderFeeMinor: 8000,
     });
-    const change = await repo.transition(actor, "s1", { toStatus: "delivered" });
-    expect(change?.feeDeducted).toBe(0);
-    expect(models.order.updateMany).not.toHaveBeenCalled();
+    models.shippingSettings.findUnique.mockResolvedValueOnce({
+      defaultFeeMinor: 6_500n,
+      manualOrderFeeMinor: 0n,
+    });
+    expect(await repo.getSettings(COMPANY)).toEqual({
+      defaultFeeMinor: 6500,
+      manualOrderFeeMinor: 0,
+    });
+  });
+
+  it("saves the default cost for the company, touching no existing shipment", async () => {
+    const { repo, models } = makeRepo();
+    const next = { defaultFeeMinor: 7000, manualOrderFeeMinor: 9000 };
+    expect(await repo.updateSettings(actor, next)).toEqual(next);
+    const call = models.shippingSettings.upsert.mock.calls[0]![0];
+    expect(call.where).toEqual({ companyId: COMPANY });
+    expect(call.update).toEqual({
+      defaultFeeMinor: 7000n,
+      manualOrderFeeMinor: 9000n,
+      updatedBy: ACTOR,
+    });
+    expect(models.shipment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("edits one shipment's cost and reports the old one", async () => {
+    const { repo, models } = makeRepo();
+    models.shipment.findFirst.mockResolvedValueOnce({ fee: 6_500n });
+    models.shipment.findFirstOrThrow.mockResolvedValueOnce(shipmentRow({ fee: 8_000n }));
+    const change = await repo.updateFee(actor, "s1", 8000);
+    expect(change?.fromFeeMinor).toBe(6500);
+    expect(change?.shipment.fee).toBe(8000);
+    const call = models.shipment.updateMany.mock.calls[0]![0];
+    expect(call.where).toEqual({ id: "s1", companyId: COMPANY });
+    expect(call.data.fee).toBe(8_000n);
+  });
+
+  it("returns null when the shipment to edit is missing", async () => {
+    const { repo, models } = makeRepo();
+    expect(await repo.updateFee(actor, "missing", 8000)).toBeNull();
+    expect(models.shipment.updateMany).not.toHaveBeenCalled();
   });
 });
 

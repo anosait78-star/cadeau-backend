@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
   MaxLength,
   MinLength,
@@ -153,6 +154,36 @@ export class TransitionShipmentDto {
   note?: string | null;
 }
 
+/** A carrier cost no real shipment reaches: catches pounds typed as piastres (EGP 100,000). */
+const MAX_FEE_MINOR = 10_000_000;
+
+/** The company's shipping settings — request and response share the shape. */
+export class ShippingSettingsDto {
+  @ApiProperty({ example: 6500, description: "Default cost of a new shipment, minor units." })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_FEE_MINOR)
+  defaultFeeMinor!: number;
+
+  @ApiProperty({
+    example: 8000,
+    description: "Customer shipping price prefilled on manual orders, minor units.",
+  })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_FEE_MINOR)
+  manualOrderFeeMinor!: number;
+}
+
+/** `PUT /v1/shipping/shipments/{id}/fee` request body. */
+export class UpdateShipmentFeeDto {
+  @ApiProperty({ example: 8000, description: "This shipment's cost, integer minor units." })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_FEE_MINOR)
+  feeMinor!: number;
+}
+
 // ---- Response DTOs ---------------------------------------------------------
 
 /** A shipment (list and detail are the same shape). */
@@ -169,7 +200,7 @@ export class ShipmentDto {
   status!: string;
   @ApiProperty({
     example: 2500,
-    description: "Integer minor units, deducted from collectedAmount at delivery.",
+    description: "What the carrier charges us, integer minor units: the company default, editable.",
   })
   fee!: number;
   @ApiProperty({ description: "Metadata flag only (D3) — no PDF is rendered in this epic." })

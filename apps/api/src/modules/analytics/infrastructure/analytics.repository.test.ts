@@ -210,6 +210,8 @@ describe("AnalyticsRepository — profitability series", () => {
         bucket: new Date("2026-01-01T00:00:00.000Z"),
         revenue_minor: 100000n,
         cogs_minor: 40000n,
+        vendor_minor: 30000n,
+        shipping_cost_minor: 6500n,
         expenses_minor: 20000n,
       },
       {
@@ -227,12 +229,16 @@ describe("AnalyticsRepository — profitability series", () => {
         bucket: "2026-01-01T00:00:00.000Z",
         revenueMinor: 100000,
         cogsMinor: 40000,
+        vendorDuesMinor: 30000,
+        shippingCostMinor: 6500,
         expensesMinor: 20000,
       },
       {
         bucket: "2026-01-02T00:00:00.000Z",
         revenueMinor: 0,
         cogsMinor: 0,
+        vendorDuesMinor: 0,
+        shippingCostMinor: 0,
         expensesMinor: 7300,
       },
     ]);
@@ -365,17 +371,27 @@ describe("AnalyticsRepository — profitability", () => {
         bucket: new Date("2026-01-01"),
         revenue_minor: 60000n,
         cogs_minor: 20000n,
+        vendor_minor: 12000n,
+        shipping_cost_minor: 3000n,
         expenses_minor: 5000n,
       },
       {
         bucket: new Date("2026-02-01"),
         revenue_minor: 40000n,
         cogs_minor: 15000n,
+        vendor_minor: 5000n,
+        shipping_cost_minor: null,
         expenses_minor: null,
       },
     ]);
     const facts = await repo.getProfitabilityFacts(COMPANY, WINDOW);
-    expect(facts).toEqual({ revenueMinor: 100000, cogsMinor: 35000, expensesMinor: 5000 });
+    expect(facts).toEqual({
+      revenueMinor: 100000,
+      cogsMinor: 35000,
+      vendorDuesMinor: 17000,
+      shippingCostMinor: 3000,
+      expensesMinor: 5000,
+    });
   });
 
   it("recognises at ready and reverses on cancelled/returned/test, never reading collected cash", async () => {
@@ -401,12 +417,24 @@ describe("AnalyticsRepository — profitability", () => {
     expect(sql).toContain("v.kind = 'adjustment'");
   });
 
+  it("costs shipments by creation date, skipping cancelled ones and test orders", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await repo.getProfitabilitySeries(COMPANY, WINDOW, "day");
+    const { sql } = bucketsSql(queryRaw);
+    expect(sql).toContain("public.shipments");
+    expect(sql).toContain("sh.status <> 'cancelled'");
+    expect(sql).toContain("o.status <> 'test'");
+  });
+
   it("defaults to zero with no activity", async () => {
     const { repo, queryRaw } = makeRepo();
     queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     expect(await repo.getProfitabilityFacts(COMPANY, WINDOW)).toEqual({
       revenueMinor: 0,
       cogsMinor: 0,
+      vendorDuesMinor: 0,
+      shippingCostMinor: 0,
       expensesMinor: 0,
     });
   });

@@ -286,7 +286,16 @@ export class ProfitabilityPeriodDto {
       "Recognised revenue, integer minor units: orders that became ready (goods + shipping), net of those later cancelled, returned or marked test.",
   })
   revenueMinor!: number;
-  @ApiProperty({ example: 600000, description: "Integer minor units." }) cogsMinor!: number;
+  @ApiProperty({ example: 600000, description: "Vendor dues + own cost, integer minor units." })
+  cogsMinor!: number;
+  @ApiProperty({ example: 400000, description: "The part of cogsMinor owed to vendors." })
+  vendorDuesMinor!: number;
+  @ApiProperty({ example: 1100000, description: "Revenue − vendor dues." })
+  netRevenueMinor!: number;
+  @ApiProperty({ example: 50000, description: "Carrier cost of shipments created in the period." })
+  shippingCostMinor!: number;
+  @ApiProperty({ example: 850000, description: "Revenue − product cost − shipping cost." })
+  grossProfitMinor!: number;
   @ApiProperty({ example: 200000, description: "Integer minor units." }) expensesMinor!: number;
   @ApiProperty({ example: 700000, description: "Integer minor units." }) netIncomeMinor!: number;
 
@@ -294,6 +303,10 @@ export class ProfitabilityPeriodDto {
     const dto = new ProfitabilityPeriodDto();
     dto.revenueMinor = view.revenueMinor;
     dto.cogsMinor = view.cogsMinor;
+    dto.vendorDuesMinor = view.vendorDuesMinor;
+    dto.netRevenueMinor = view.netRevenueMinor;
+    dto.shippingCostMinor = view.shippingCostMinor;
+    dto.grossProfitMinor = view.grossProfitMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;
     return dto;
@@ -310,6 +323,10 @@ export class ProfitabilityPointDto extends ProfitabilityPeriodDto {
     dto.bucket = view.bucket;
     dto.revenueMinor = view.revenueMinor;
     dto.cogsMinor = view.cogsMinor;
+    dto.vendorDuesMinor = view.vendorDuesMinor;
+    dto.netRevenueMinor = view.netRevenueMinor;
+    dto.shippingCostMinor = view.shippingCostMinor;
+    dto.grossProfitMinor = view.grossProfitMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;
     return dto;

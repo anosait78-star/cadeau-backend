@@ -13,7 +13,7 @@ export interface ShipmentView {
   readonly carrier: string;
   readonly trackingNumber: string;
   readonly status: ShipmentStatus;
-  /** Integer minor units; deducted from the order's collectedAmount at delivery (D4). */
+  /** What the carrier charges us, integer minor units: the company default, editable. */
   readonly fee: number;
   /** Metadata flag only (D3) — no PDF is stored or rendered in this epic. */
   readonly waybillIssued: boolean;
@@ -37,13 +37,24 @@ export interface ShipmentStatusChangeResult {
   readonly shipment: ShipmentView;
   readonly fromStatus: ShipmentStatus;
   readonly toStatus: ShipmentStatus;
-  /**
-   * The shipping fee deducted from the order's `collectedAmount` on this
-   * transition — positive only when this transition delivered the shipment
-   * (D4); `0` otherwise.
-   */
-  readonly feeDeducted: number;
 }
+
+/** The outcome of editing a shipment's cost, with the previous value for the audit trail. */
+export interface ShipmentFeeChangeResult {
+  readonly shipment: ShipmentView;
+  readonly fromFeeMinor: number;
+}
+
+/** The company's shipping settings. Money is integer minor units. */
+export interface ShippingSettingsView {
+  /** Stamped as the cost of every new shipment. */
+  readonly defaultFeeMinor: number;
+  /** Customer's shipping price prefilled on staff-entered orders (not a cost). */
+  readonly manualOrderFeeMinor: number;
+}
+
+/** 80 EGP, until the company sets its own; matches the column default. */
+export const DEFAULT_MANUAL_ORDER_FEE_MINOR = 8_000;
 
 /** One item's outcome in a bulk operation (atomic per item, reported per item). */
 export interface BulkShipmentResult {

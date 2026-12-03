@@ -341,9 +341,22 @@ export interface PnlPeriod {
   readonly shippingRevenueMinor: number;
   /** Revenue taken back this period — informational, already netted. */
   readonly reversalsMinor: number;
+  /** Owed to vendors for those orders (wholesale), net. */
+  readonly vendorDuesMinor: number;
+  /** Goods + shipping revenue − vendor dues: what the company itself earned. */
+  readonly netRevenueMinor: number;
+  /** Cost of the company's own lines, net. */
+  readonly ownCostMinor: number;
+  /** Vendor dues + own cost. */
   readonly cogsMinor: number;
+  /** What the carrier charges for shipments created in the period. */
+  readonly shippingCostMinor: number;
+  /** Net revenue − own cost − shipping cost. */
+  readonly grossProfitMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
+  /** Vendor lines counted at zero cost for want of a wholesale price. */
+  readonly unpricedVendorLines: number;
 }
 
 export interface PnlReport {

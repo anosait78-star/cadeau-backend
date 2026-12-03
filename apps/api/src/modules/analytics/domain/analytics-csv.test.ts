@@ -98,12 +98,20 @@ describe("profitabilitySummaryToCsv", () => {
       current: {
         revenueMinor: 100000,
         cogsMinor: 40000,
+        vendorDuesMinor: 10000,
+        netRevenueMinor: 90000,
+        shippingCostMinor: 0,
+        grossProfitMinor: 60000,
         expensesMinor: 20000,
         netIncomeMinor: 40000,
       },
       previous: {
         revenueMinor: 80000,
         cogsMinor: 30000,
+        vendorDuesMinor: 10000,
+        netRevenueMinor: 70000,
+        shippingCostMinor: 0,
+        grossProfitMinor: 50000,
         expensesMinor: 20000,
         netIncomeMinor: 30000,
       },
@@ -112,7 +120,7 @@ describe("profitabilitySummaryToCsv", () => {
       granularity: "day",
     };
     const csv = profitabilitySummaryToCsv(summary);
-    expect(csv).toContain("current,100000,40000,20000,40000");
-    expect(csv).toContain("previous,80000,30000,20000,30000");
+    expect(csv).toContain("current,100000,10000,90000,40000,0,60000,20000,40000");
+    expect(csv).toContain("previous,80000,10000,70000,30000,0,50000,20000,30000");
   });
 });

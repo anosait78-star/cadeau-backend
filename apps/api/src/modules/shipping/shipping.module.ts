@@ -27,7 +27,7 @@ import { ShippingWebhooksController } from "./presentation/shipping-webhooks.con
 /**
  * Shipping feature module (composition root, EPIC-12). Wires the service to
  * the Prisma repository (which owns order validation, the carrier dispatch
- * and the fee deduction on delivery), the durable audit adapter, the
+ * and the cost stamped on each new shipment), the durable audit adapter, the
  * `/v1/shipping` controller (M12.3 — carriers/shipments/bulk/detail/status/
  * waybill), and the M12.4 webhook pipeline: `ShippingWebhooksController`
  * (signature-verified ingestion) → `WebhookInboxRepository` (durable,

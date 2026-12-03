@@ -320,7 +320,13 @@ function buildFetchMock() {
             revenueMinor: 100000,
             shippingRevenueMinor: 12300,
             reversalsMinor: 4560,
-            cogsMinor: 40000,
+            vendorDuesMinor: 33300,
+            netRevenueMinor: 66700,
+            ownCostMinor: 40000,
+            cogsMinor: 73300,
+            shippingCostMinor: 6500,
+            grossProfitMinor: 22200,
+            unpricedVendorLines: 3,
             expensesMinor: 20000,
             netIncomeMinor: 40000,
           },
@@ -330,7 +336,13 @@ function buildFetchMock() {
                   revenueMinor: 80000,
                   shippingRevenueMinor: 0,
                   reversalsMinor: 0,
-                  cogsMinor: 30000,
+                  vendorDuesMinor: 33300,
+                  netRevenueMinor: 46700,
+                  ownCostMinor: 30000,
+                  cogsMinor: 63300,
+                  shippingCostMinor: 6500,
+                  grossProfitMinor: 22200,
+                  unpricedVendorLines: 3,
                   expensesMinor: 15000,
                   netIncomeMinor: 35000,
                 },
@@ -728,6 +740,25 @@ describe("FinancePage", () => {
     expect(screen.getByText("Returned or cancelled after ready")).toBeInTheDocument();
     expect(screen.getByText("123.00")).toBeInTheDocument();
     expect(screen.getByText("45.60")).toBeInTheDocument();
+  });
+
+  it("shows what vendors take, what is left, and gross profit", async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Cash center & P&L" }));
+    await userEvent.click(screen.getByRole("button", { name: "Load" }));
+    expect(await screen.findByText("Owed to vendors")).toBeInTheDocument();
+    expect(screen.getByText("333.00")).toBeInTheDocument();
+    expect(screen.getByText("Net revenue")).toBeInTheDocument();
+    expect(screen.getByText("667.00")).toBeInTheDocument();
+    expect(screen.getByText("Shipping cost")).toBeInTheDocument();
+    expect(screen.getByText("65.00")).toBeInTheDocument();
+    expect(screen.getByText("Gross profit")).toBeInTheDocument();
+    expect(screen.getByText("222.00")).toBeInTheDocument();
+    // Gross profit ÷ net revenue, net profit ÷ net revenue, gross ÷ order value.
+    expect(screen.getByText("33.28%")).toBeInTheDocument();
+    expect(screen.getByText("59.97%")).toBeInTheDocument();
+    expect(screen.getByText("22.2%")).toBeInTheDocument();
+    expect(screen.getByText(/3 vendor items have no wholesale price/)).toBeInTheDocument();
   });
 
   it("loads a comparison range and shows the previous period", async () => {

@@ -14,10 +14,12 @@ export interface ShippingAuditRecord {
     | "shipment.status_changed"
     | "shipment.cancelled"
     | "shipment.waybill_issued"
+    | "shipment.fee_updated"
+    | "shipping.settings_updated"
     | "carrier.connected"
     | "carrier.disconnected";
-  readonly entityType: "shipment" | "carrier_connection";
-  /** The affected shipment's or carrier connection's id (carrier key for a connection). */
+  readonly entityType: "shipment" | "carrier_connection" | "shipping_settings";
+  /** The affected shipment's or carrier connection's id (carrier key for a connection, company id for settings). */
   readonly entityId: string;
   /** A PII-free description of the change (e.g. `{ from: "created", to: "picked_up" }`). */
   readonly changes?: unknown;

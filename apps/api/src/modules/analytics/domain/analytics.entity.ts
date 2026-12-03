@@ -217,7 +217,12 @@ export interface VendorsSummary {
 /** Profitability facts for one period (current or comparison). */
 export interface ProfitabilityPeriodFacts {
   readonly revenueMinor: number;
+  /** All product cost: vendor dues plus our own lines' cost. */
   readonly cogsMinor: number;
+  /** The part of {@link cogsMinor} owed to vendors. */
+  readonly vendorDuesMinor: number;
+  /** Carrier cost of shipments booked in the period. */
+  readonly shippingCostMinor: number;
   readonly expensesMinor: number;
 }
 
@@ -225,21 +230,32 @@ export interface ProfitabilityPeriodFacts {
 export interface ProfitabilityPeriod {
   readonly revenueMinor: number;
   readonly cogsMinor: number;
+  readonly vendorDuesMinor: number;
+  /** Revenue left after paying vendors: what the company itself earned. */
+  readonly netRevenueMinor: number;
+  readonly shippingCostMinor: number;
+  /** revenue − all product cost − shipping cost. */
+  readonly grossProfitMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
 }
 
 /**
- * Net income (2026-12-02): `revenue − COGS − expenses`, where revenue is
+ * Net income (2026-12-02): `revenue − COGS − shipping cost − expenses`, where revenue is
  * recognised when an order becomes ready and reversed if it is later
  * cancelled, returned or marked a test — the same rule as the finance P&L.
  */
 export function computeProfitabilityPeriod(facts: ProfitabilityPeriodFacts): ProfitabilityPeriod {
+  const grossProfitMinor = facts.revenueMinor - facts.cogsMinor - facts.shippingCostMinor;
   return {
     revenueMinor: facts.revenueMinor,
     cogsMinor: facts.cogsMinor,
+    vendorDuesMinor: facts.vendorDuesMinor,
+    netRevenueMinor: facts.revenueMinor - facts.vendorDuesMinor,
+    shippingCostMinor: facts.shippingCostMinor,
+    grossProfitMinor,
     expensesMinor: facts.expensesMinor,
-    netIncomeMinor: facts.revenueMinor - facts.cogsMinor - facts.expensesMinor,
+    netIncomeMinor: grossProfitMinor - facts.expensesMinor,
   };
 }
 

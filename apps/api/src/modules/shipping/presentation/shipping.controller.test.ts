@@ -59,6 +59,9 @@ function makeHarness(): Harness {
       trackingNumber: "MAN-ABC123",
       carrier: "manual",
     }),
+    getSettings: vi.fn().mockResolvedValue({ defaultFeeMinor: 6500, manualOrderFeeMinor: 8000 }),
+    updateSettings: vi.fn().mockResolvedValue({ defaultFeeMinor: 7000, manualOrderFeeMinor: 9000 }),
+    updateFee: vi.fn().mockResolvedValue(shipment({ fee: 8000 })),
   } as unknown as Harness["service"];
   const controller = new ShippingController(service as unknown as ShippingService);
   return { controller, service };
@@ -68,6 +71,22 @@ describe("ShippingController", () => {
   let h: Harness;
   beforeEach(() => {
     h = makeHarness();
+  });
+
+  it("reads and saves the default shipping cost", async () => {
+    expect(await h.controller.getSettings(principal)).toEqual({
+      defaultFeeMinor: 6500,
+      manualOrderFeeMinor: 8000,
+    });
+    const next = { defaultFeeMinor: 7000, manualOrderFeeMinor: 9000 };
+    expect(await h.controller.updateSettings(principal, next)).toEqual(next);
+    expect(h.service.updateSettings).toHaveBeenCalledWith(principal, next);
+  });
+
+  it("edits one shipment's cost", async () => {
+    const dto = await h.controller.updateFee(principal, SHIPMENT, { feeMinor: 8000 });
+    expect(dto.fee).toBe(8000);
+    expect(h.service.updateFee).toHaveBeenCalledWith(principal, SHIPMENT, 8000);
   });
 
   it("lists carriers with connection state", async () => {

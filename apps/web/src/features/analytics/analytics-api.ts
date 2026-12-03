@@ -106,6 +106,13 @@ export function getVendorsAnalytics(options: AnalyticsWindow = {}): Promise<Vend
 export interface ProfitabilityPeriod {
   readonly revenueMinor: number;
   readonly cogsMinor: number;
+  /** The part of cogsMinor owed to vendors. */
+  readonly vendorDuesMinor: number;
+  /** Revenue − vendor dues. */
+  readonly netRevenueMinor: number;
+  readonly shippingCostMinor: number;
+  /** Revenue − all product cost − shipping cost. */
+  readonly grossProfitMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
 }

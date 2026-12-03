@@ -66,9 +66,11 @@ function makeHarness(): Harness {
       shipment: shipment({ status: "picked_up" }),
       fromStatus: "created",
       toStatus: "picked_up",
-      feeDeducted: 0,
     } satisfies ShipmentStatusChangeResult),
     issueWaybill: vi.fn().mockResolvedValue(shipment({ waybillIssued: true })),
+    getSettings: vi.fn().mockResolvedValue({ defaultFeeMinor: 6500, manualOrderFeeMinor: 8000 }),
+    updateSettings: vi.fn().mockResolvedValue({ defaultFeeMinor: 7000, manualOrderFeeMinor: 9000 }),
+    updateFee: vi.fn().mockResolvedValue({ shipment: shipment({ fee: 8000 }), fromFeeMinor: 6500 }),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const events = { publish: vi.fn().mockResolvedValue(undefined), subscribe: vi.fn() };
@@ -192,6 +194,40 @@ describe("ShippingService", () => {
     });
   });
 
+  describe("shipping cost", () => {
+    it("reads and saves the default, auditing the change", async () => {
+      expect(await h.service.getSettings(principal())).toEqual({
+        defaultFeeMinor: 6500,
+        manualOrderFeeMinor: 8000,
+      });
+      const next = { defaultFeeMinor: 7000, manualOrderFeeMinor: 9000 };
+      expect(await h.service.updateSettings(principal(), next)).toEqual(next);
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "shipping.settings_updated",
+          changes: next,
+        }),
+      );
+    });
+
+    it("edits one shipment's cost, auditing old and new", async () => {
+      expect((await h.service.updateFee(principal(), SHIPMENT, 8000)).fee).toBe(8000);
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "shipment.fee_updated",
+          changes: { from: 6500, to: 8000 },
+        }),
+      );
+    });
+
+    it("throws not-found when the shipment to edit is missing", async () => {
+      h.repo.updateFee.mockResolvedValueOnce(null);
+      await expect(h.service.updateFee(principal(), SHIPMENT, 1)).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+  });
+
   describe("transition", () => {
     it("audits shipment.status_changed and emits the event", async () => {
       await h.service.transition(principal(), SHIPMENT, { toStatus: "picked_up" });
@@ -208,7 +244,6 @@ describe("ShippingService", () => {
         shipment: shipment({ status: "cancelled" }),
         fromStatus: "created",
         toStatus: "cancelled",
-        feeDeducted: 0,
       } satisfies ShipmentStatusChangeResult);
       await h.service.cancel(principal(), SHIPMENT);
       expect(h.audit.record).toHaveBeenCalledWith(
@@ -216,12 +251,15 @@ describe("ShippingService", () => {
       );
     });
 
-    it("emits shipment.delivered in addition to status_changed when a fee was deducted", async () => {
+    it("emits shipment.delivered with the shipment's cost in addition to status_changed", async () => {
       h.repo.transition.mockResolvedValueOnce({
-        shipment: shipment({ status: "delivered", deliveredAt: "2026-01-02T00:00:00.000Z" }),
+        shipment: shipment({
+          status: "delivered",
+          deliveredAt: "2026-01-02T00:00:00.000Z",
+          fee: 2500,
+        }),
         fromStatus: "in_transit",
         toStatus: "delivered",
-        feeDeducted: 2500,
       } satisfies ShipmentStatusChangeResult);
       await h.service.transition(principal(), SHIPMENT, { toStatus: "delivered" });
       expect(h.events.publish).toHaveBeenCalledWith(

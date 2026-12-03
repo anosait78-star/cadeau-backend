@@ -25,6 +25,7 @@ export interface Shipment {
   readonly carrier: string;
   readonly trackingNumber: string;
   readonly status: ShipmentStatus;
+  /** What the carrier charges us, minor units: the company default, editable. */
   readonly fee: number;
   readonly waybillIssued: boolean;
   readonly deliveredAt: string | null;
@@ -45,6 +46,32 @@ export interface Waybill {
   readonly shipmentId: string;
   readonly carrier: string;
   readonly trackingNumber: string;
+}
+
+/** The company's shipping settings. */
+export interface ShippingSettings {
+  /** Stamped as the cost of every new shipment, minor units. */
+  readonly defaultFeeMinor: number;
+  /** Customer's shipping price prefilled on manual orders, minor units. */
+  readonly manualOrderFeeMinor: number;
+}
+
+/** `GET /v1/shipping/settings` */
+export function getShippingSettings(): Promise<ShippingSettings> {
+  return apiFetch<ShippingSettings>("/shipping/settings");
+}
+
+/** `PUT /v1/shipping/settings` — applies to new shipments and orders only. */
+export function updateShippingSettings(settings: ShippingSettings): Promise<ShippingSettings> {
+  return apiFetch<ShippingSettings>("/shipping/settings", { method: "PUT", body: settings });
+}
+
+/** `PUT /v1/shipping/shipments/{id}/fee` — set one shipment's cost. */
+export function updateShipmentFee(id: string, feeMinor: number): Promise<Shipment> {
+  return apiFetch<Shipment>(`/shipping/shipments/${id}/fee`, {
+    method: "PUT",
+    body: { feeMinor },
+  });
 }
 
 /** `GET /v1/shipping/carriers` — available carriers + connection state. */

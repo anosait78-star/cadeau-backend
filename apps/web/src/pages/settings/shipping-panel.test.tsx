@@ -19,8 +19,8 @@ function json(status: number, body: unknown): Response {
 function renderPanel() {
   const value: CapabilitiesContextValue = {
     status: "ready",
-    features: ["master-data"],
-    permissions: ["master-data.manage"],
+    features: ["master-data", "shipping"],
+    permissions: ["master-data.manage", "shipping.read", "shipping.manage"],
     isSuperAdmin: false,
     has: (req: CapabilityRequirement) =>
       (req.feature === undefined || value.features.includes(req.feature)) &&
@@ -49,14 +49,46 @@ describe("ShippingPanel carriers", () => {
   });
 
   function stubList(carriers: unknown[]) {
-    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes("/shipping/carriers") && !url.includes("connect")) {
         return Promise.resolve(json(200, { data: carriers }));
       }
+      if (url.includes("/shipping/settings")) {
+        return Promise.resolve(
+          json(
+            200,
+            init?.body
+              ? JSON.parse(String(init.body))
+              : { defaultFeeMinor: 6500, manualOrderFeeMinor: 8000 },
+          ),
+        );
+      }
       return Promise.resolve(json(200, { data: [] }));
     });
   }
+
+  it("shows the default shipping cost in pounds and saves it in piastres", async () => {
+    stubList([]);
+    const user = userEvent.setup();
+    renderPanel();
+    const input = await screen.findByLabelText("تكلفة الشحنة الافتراضية (جنيه)");
+    expect(input).toHaveValue(65);
+    await user.clear(input);
+    await user.type(input, "70.5");
+    const price = screen.getByLabelText("سعر الشحن في الأوردر اليدوي (جنيه)");
+    expect(price).toHaveValue(80);
+    await user.clear(price);
+    await user.type(price, "90");
+    await user.click(screen.getByRole("button", { name: "حفظ" }));
+    expect(await screen.findByText("تم الحفظ")).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find((c) => (c[1] as RequestInit)?.method === "PUT")!;
+    expect(String(call[0])).toContain("/shipping/settings");
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({
+      defaultFeeMinor: 7050,
+      manualOrderFeeMinor: 9000,
+    });
+  });
 
   it("shows manual as always connected and bosta as not connected", async () => {
     stubList([

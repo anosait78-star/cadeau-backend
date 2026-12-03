@@ -173,15 +173,43 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
     const period = computeProfitabilityPeriod({
       revenueMinor: 100000,
       cogsMinor: 40000,
+      vendorDuesMinor: 0,
+      shippingCostMinor: 0,
       expensesMinor: 20000,
     });
     expect(period.netIncomeMinor).toBe(40000);
   });
 
+  it("shows net revenue after vendors and gross profit after own and shipping cost", () => {
+    // 1,500 order value + 50 shipping; 550 vendors, 225 own, 65 shipping.
+    const period = computeProfitabilityPeriod({
+      revenueMinor: 155000,
+      cogsMinor: 55000 + 22500,
+      vendorDuesMinor: 55000,
+      shippingCostMinor: 6500,
+      expensesMinor: 30000,
+    });
+    expect(period.netRevenueMinor).toBe(100000);
+    expect(period.grossProfitMinor).toBe(71000);
+    expect(period.netIncomeMinor).toBe(41000);
+  });
+
   it("computes a full summary with a positive delta vs. the preceding window", () => {
     const summary = computeProfitabilitySummary(
-      { revenueMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
-      { revenueMinor: 80000, cogsMinor: 30000, expensesMinor: 20000 },
+      {
+        revenueMinor: 100000,
+        cogsMinor: 40000,
+        vendorDuesMinor: 0,
+        shippingCostMinor: 0,
+        expensesMinor: 20000,
+      },
+      {
+        revenueMinor: 80000,
+        cogsMinor: 30000,
+        vendorDuesMinor: 0,
+        shippingCostMinor: 0,
+        expensesMinor: 20000,
+      },
       [],
       "day",
     );
@@ -192,8 +220,14 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
 
   it("returns a null delta when the preceding window's net income was zero", () => {
     const summary = computeProfitabilitySummary(
-      { revenueMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
-      { revenueMinor: 0, cogsMinor: 0, expensesMinor: 0 },
+      {
+        revenueMinor: 100000,
+        cogsMinor: 40000,
+        vendorDuesMinor: 0,
+        shippingCostMinor: 0,
+        expensesMinor: 20000,
+      },
+      { revenueMinor: 0, cogsMinor: 0, vendorDuesMinor: 0, shippingCostMinor: 0, expensesMinor: 0 },
       [],
       "day",
     );
@@ -201,19 +235,35 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
   });
   it("carries the series through, deriving each bucket's net income", () => {
     const summary = computeProfitabilitySummary(
-      { revenueMinor: 100000, cogsMinor: 40000, expensesMinor: 20000 },
-      { revenueMinor: 80000, cogsMinor: 30000, expensesMinor: 20000 },
+      {
+        revenueMinor: 100000,
+        cogsMinor: 40000,
+        vendorDuesMinor: 0,
+        shippingCostMinor: 0,
+        expensesMinor: 20000,
+      },
+      {
+        revenueMinor: 80000,
+        cogsMinor: 30000,
+        vendorDuesMinor: 0,
+        shippingCostMinor: 0,
+        expensesMinor: 20000,
+      },
       [
         {
           bucket: "2026-01-01T00:00:00.000Z",
           revenueMinor: 60000,
           cogsMinor: 25000,
+          vendorDuesMinor: 0,
+          shippingCostMinor: 0,
           expensesMinor: 20000,
         },
         {
           bucket: "2026-01-02T00:00:00.000Z",
           revenueMinor: 0,
           cogsMinor: 0,
+          vendorDuesMinor: 0,
+          shippingCostMinor: 0,
           expensesMinor: 7300,
         },
       ],

@@ -1,8 +1,10 @@
 import type {
   BulkShipmentResult,
+  ShipmentFeeChangeResult,
   ShipmentStatusChangeResult,
   ShipmentView,
   ShipmentWriteResult,
+  ShippingSettingsView,
 } from "./shipment.entity";
 import type { ShipmentStatus } from "./shipment-status";
 
@@ -48,9 +50,8 @@ export interface TransitionInput {
  * Port for reading/writing shipments (EPIC-12). The Prisma adapter binds the
  * tenant under RLS for every unit of work, calls the {@link CarrierPort} to
  * book the dispatch, locks the order row while validating it is shippable
- * (docs/epic-12-design.md §1), and deducts the shipping fee from the order's
- * `collectedAmount` on delivery (decision D4) — all inside the same
- * transaction the status change commits in. Not-found reads/writes return
+ * (docs/epic-12-design.md §1), and stamps the company's
+ * default shipping cost on each new shipment. Not-found reads/writes return
  * `null`.
  */
 export interface ShippingRepositoryPort {
@@ -78,7 +79,7 @@ export interface ShippingRepositoryPort {
     orders: readonly CreateShipmentInput[],
   ): Promise<{ results: BulkShipmentResult[]; created: ShipmentWriteResult[] }>;
 
-  /** Transition status, deducting the shipping fee from the order on delivery (D4). */
+  /** Transition status. */
   transition(
     actor: WriteActor,
     id: string,
@@ -87,6 +88,18 @@ export interface ShippingRepositoryPort {
 
   /** Flip the metadata-only `waybillIssued` flag (decision D3 — no PDF body). */
   issueWaybill(actor: WriteActor, id: string): Promise<ShipmentView | null>;
+
+  getSettings(companyId: string): Promise<ShippingSettingsView>;
+
+  /** Applies to shipments created from now on; existing ones keep their cost. */
+  updateSettings(actor: WriteActor, data: ShippingSettingsView): Promise<ShippingSettingsView>;
+
+  /** Set one shipment's cost, in any status (the carrier's bill may arrive late). */
+  updateFee(
+    actor: WriteActor,
+    id: string,
+    feeMinor: number,
+  ): Promise<ShipmentFeeChangeResult | null>;
 }
 
 /** DI token for {@link ShippingRepositoryPort}. */

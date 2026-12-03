@@ -18,6 +18,7 @@ import type {
   BulkShipmentResult,
   ShipmentStatusChangeResult,
   ShipmentView,
+  ShippingSettingsView,
 } from "../domain/shipment.entity";
 import type { ShipmentStatus } from "../domain/shipment-status";
 import { SHIPPING_AUDIT, type ShippingAuditPort } from "../domain/shipping-audit.port";
@@ -58,7 +59,7 @@ export interface TransitionCommand {
 
 /**
  * Orchestrates the shipping module (EPIC-12). Delegates persistence (carrier
- * dispatch, order validation, fee deduction) to the repository, and on every
+ * dispatch, order validation, shipping cost) to the repository, and on every
  * write records a durable audit row and emits the matching `shipment.*` event.
  * An idempotent replay writes nothing (no audit, no event) — the same contract
  * orders/customers use. Access is gated by the controller's
@@ -416,6 +417,53 @@ export class ShippingService {
     return { shipment, trackingNumber: waybill.trackingNumber, carrier: waybill.carrier };
   }
 
+  /** The company's default shipping cost and manual-order shipping price. */
+  async getSettings(principal: RequestPrincipal): Promise<ShippingSettingsView> {
+    return this.repo.getSettings(this.requireTenant(principal));
+  }
+
+  /** Set both defaults; existing shipments and orders keep their figures. */
+  async updateSettings(
+    principal: RequestPrincipal,
+    data: ShippingSettingsView,
+  ): Promise<ShippingSettingsView> {
+    const companyId = this.requireTenant(principal);
+    const settings = await this.repo.updateSettings({ companyId, actorId: principal.userId }, data);
+    await this.audit.record({
+      companyId,
+      actorId: principal.userId,
+      action: "shipping.settings_updated",
+      entityType: "shipping_settings",
+      entityId: companyId,
+      changes: { ...settings },
+    });
+    return settings;
+  }
+
+  /** Set one shipment's cost (a far city, a return, the carrier's actual bill). */
+  async updateFee(
+    principal: RequestPrincipal,
+    id: string,
+    feeMinor: number,
+  ): Promise<ShipmentView> {
+    const companyId = this.requireTenant(principal);
+    const change = await this.repo.updateFee(
+      { companyId, actorId: principal.userId },
+      id,
+      feeMinor,
+    );
+    if (change === null) throw AppErrors.notFound("Shipment not found.");
+    await this.audit.record({
+      companyId,
+      actorId: principal.userId,
+      action: "shipment.fee_updated",
+      entityType: "shipment",
+      entityId: id,
+      changes: { from: change.fromFeeMinor, to: change.shipment.fee },
+    });
+    return change.shipment;
+  }
+
   // ---- internals -------------------------------------------------------------
 
   /** Record the durable audit row + emit the transition events for a principal-driven change. */
@@ -428,8 +476,8 @@ export class ShippingService {
 
   /**
    * Record the durable audit row + emit `shipment.status_changed` (or
-   * `shipment.cancelled`) for a transition, plus `shipment.delivered` when the
-   * transition deducted a shipping fee (decision D4). `actorId` is `null` for
+   * `shipment.cancelled`) for a transition, plus `shipment.delivered` on
+   * delivery. `actorId` is `null` for
    * a system-originated change (M12.4's webhook processor).
    */
   private async recordTransitionCore(
@@ -457,7 +505,7 @@ export class ShippingService {
         toStatus: change.toStatus,
       },
     });
-    if (change.feeDeducted > 0) {
+    if (change.toStatus === "delivered") {
       await this.events.publish({
         type: "shipment.delivered",
         companyId,
@@ -466,7 +514,7 @@ export class ShippingService {
         payload: {
           shipmentId: change.shipment.id,
           orderId: change.shipment.orderId,
-          feeMinor: change.feeDeducted,
+          feeMinor: change.shipment.fee,
         },
       });
     }

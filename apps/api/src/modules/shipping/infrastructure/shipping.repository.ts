@@ -7,11 +7,14 @@ import {
   stampForUpdate,
 } from "@cadeau/database";
 import { CARRIER_PORT, type CarrierPort } from "../domain/carrier.port";
-import type {
-  BulkShipmentResult,
-  ShipmentStatusChangeResult,
-  ShipmentView,
-  ShipmentWriteResult,
+import {
+  DEFAULT_MANUAL_ORDER_FEE_MINOR,
+  type BulkShipmentResult,
+  type ShipmentFeeChangeResult,
+  type ShippingSettingsView,
+  type ShipmentStatusChangeResult,
+  type ShipmentView,
+  type ShipmentWriteResult,
 } from "../domain/shipment.entity";
 import {
   canTransition,
@@ -69,9 +72,9 @@ const ACTIVE_SHIPMENT_STATUSES: readonly ShipmentStatus[] = ["created", "picked_
  * 3. **Order validation** — locks the order row (`FOR UPDATE`, mirroring the
  *    EPIC-11/EPIC-9 lock idiom) and requires it to be in a shippable status
  *    before a shipment is created.
- * 4. **Fee deduction on delivery** (decision D4) — a simple subtraction from the
- *    order's `collectedAmount`, clamped at zero so the `orders_collected_check`
- *    CHECK is never violated, recorded as a `payment` order-activity row.
+ * 4. **Shipping cost** — stamps the company's default carrier cost on each new
+ *    shipment; it can be edited per shipment. Reports and the cash center cost
+ *    it themselves, so the order's `collectedAmount` is never reduced by it.
  *
  * Orders is a sibling module, never imported here — this repository reads/
  * writes the shared `orders`/`order_activities` tables directly under its own
@@ -171,7 +174,7 @@ export class ShippingRepository implements ShippingRepositoryPort {
       if (replay !== null) return { shipment: this.toView(replay), replayed: true };
 
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.orderId}))`;
-      await this.assertShippable(tx, actor, data.orderId);
+      const order = await this.assertShippable(tx, actor, data.orderId);
 
       try {
         const created = await tx.shipment.create({
@@ -180,6 +183,7 @@ export class ShippingRepository implements ShippingRepositoryPort {
             carrier: handle.carrier,
             trackingNumber: handle.trackingNumber,
             status: "created",
+            fee: await this.initialFee(tx, actor.companyId, order),
             idempotencyKey: data.idempotencyKey ?? null,
           }) as Prisma.ShipmentUncheckedCreateInput,
           select: SHIPMENT_SELECT,
@@ -199,10 +203,14 @@ export class ShippingRepository implements ShippingRepositoryPort {
   }
 
   /** Order exists, is shippable, and has no active shipment yet — or throws. */
-  private async assertShippable(tx: Tx, actor: WriteActor, orderId: string): Promise<void> {
+  private async assertShippable(
+    tx: Tx,
+    actor: WriteActor,
+    orderId: string,
+  ): Promise<ShippableOrder> {
     const order = await tx.order.findFirst({
       where: { id: orderId, companyId: actor.companyId },
-      select: { status: true },
+      select: { status: true, salesChannel: true, shippingFee: true },
     });
     if (order === null) throw new ReferenceNotFoundError("orderId");
     if (!isShippableOrderStatus(order.status)) throw new OrderNotShippableError(order.status);
@@ -216,6 +224,7 @@ export class ShippingRepository implements ShippingRepositoryPort {
       select: { id: true },
     });
     if (active !== null) throw new DuplicateActiveShipmentError();
+    return order;
   }
 
   async bulkCreate(
@@ -245,10 +254,8 @@ export class ShippingRepository implements ShippingRepositoryPort {
   ): Promise<ShipmentStatusChangeResult | null> {
     return this.tenantTx(actor.companyId, async (tx) => {
       // Lock the shipment row so concurrent transitions serialize.
-      const locked = await tx.$queryRaw<
-        { id: string; status: string; order_id: string; tracking_number: string; fee: bigint }[]
-      >`
-        SELECT id, status, order_id, tracking_number, fee
+      const locked = await tx.$queryRaw<{ id: string; status: string; tracking_number: string }[]>`
+        SELECT id, status, tracking_number
           FROM public.shipments
          WHERE id = ${id}::uuid AND company_id = ${actor.companyId}::uuid
          FOR UPDATE`;
@@ -263,19 +270,15 @@ export class ShippingRepository implements ShippingRepositoryPort {
       if (to === "cancelled")
         await this.carrier.cancelShipment(actor.companyId, row.tracking_number);
 
-      let feeDeducted = 0;
       const patch: Record<string, unknown> = { status: to };
-      if (to === "delivered") {
-        patch["deliveredAt"] = new Date();
-        feeDeducted = await this.deductShippingFee(tx, actor, row.order_id, Number(row.fee));
-      }
+      if (to === "delivered") patch["deliveredAt"] = new Date();
 
       await tx.shipment.updateMany({
         where: { id, companyId: actor.companyId },
         data: stampForUpdate(actor, patch) as Prisma.ShipmentUncheckedUpdateManyInput,
       });
       const full = await tx.shipment.findFirstOrThrow({ where: { id }, select: SHIPMENT_SELECT });
-      return { shipment: this.toView(full), fromStatus: from, toStatus: to, feeDeducted };
+      return { shipment: this.toView(full), fromStatus: from, toStatus: to };
     });
   }
 
@@ -295,6 +298,81 @@ export class ShippingRepository implements ShippingRepositoryPort {
       const full = await tx.shipment.findFirstOrThrow({ where: { id }, select: SHIPMENT_SELECT });
       return this.toView(full);
     });
+  }
+
+  // ---- shipping cost ---------------------------------------------------------
+
+  async getSettings(companyId: string): Promise<ShippingSettingsView> {
+    return this.tenantTx(companyId, async (tx) => {
+      const row = await tx.shippingSettings.findUnique({
+        where: { companyId },
+        select: { defaultFeeMinor: true, manualOrderFeeMinor: true },
+      });
+      return {
+        defaultFeeMinor: Number(row?.defaultFeeMinor ?? 0),
+        manualOrderFeeMinor: Number(row?.manualOrderFeeMinor ?? DEFAULT_MANUAL_ORDER_FEE_MINOR),
+      };
+    });
+  }
+
+  async updateSettings(
+    actor: WriteActor,
+    data: ShippingSettingsView,
+  ): Promise<ShippingSettingsView> {
+    return this.tenantTx(actor.companyId, async (tx) => {
+      const patch = {
+        defaultFeeMinor: BigInt(data.defaultFeeMinor),
+        manualOrderFeeMinor: BigInt(data.manualOrderFeeMinor),
+        updatedBy: actor.actorId,
+      };
+      const row = await tx.shippingSettings.upsert({
+        where: { companyId: actor.companyId },
+        create: { companyId: actor.companyId, ...patch },
+        update: patch,
+        select: { defaultFeeMinor: true, manualOrderFeeMinor: true },
+      });
+      return {
+        defaultFeeMinor: Number(row.defaultFeeMinor),
+        manualOrderFeeMinor: Number(row.manualOrderFeeMinor),
+      };
+    });
+  }
+
+  async updateFee(
+    actor: WriteActor,
+    id: string,
+    feeMinor: number,
+  ): Promise<ShipmentFeeChangeResult | null> {
+    return this.tenantTx(actor.companyId, async (tx) => {
+      const current = await tx.shipment.findFirst({
+        where: { id, companyId: actor.companyId },
+        select: { fee: true },
+      });
+      if (current === null) return null;
+      await tx.shipment.updateMany({
+        where: { id, companyId: actor.companyId },
+        data: stampForUpdate(actor, {
+          fee: BigInt(feeMinor),
+        }) as Prisma.ShipmentUncheckedUpdateManyInput,
+      });
+      const full = await tx.shipment.findFirstOrThrow({ where: { id }, select: SHIPMENT_SELECT });
+      return { shipment: this.toView(full), fromFeeMinor: Number(current.fee) };
+    });
+  }
+
+  /**
+   * A new shipment's carrier cost. The storefront charges the customer what the
+   * carrier charges us, so its orders cost their own shipping price; a free-
+   * shipping one is still paid for by us, so it takes the company default, as
+   * every staff-entered order does. The default is zero until one is set.
+   */
+  private async initialFee(tx: Tx, companyId: string, order: ShippableOrder): Promise<bigint> {
+    if (order.salesChannel === "storefront" && order.shippingFee > 0n) return order.shippingFee;
+    const row = await tx.shippingSettings.findUnique({
+      where: { companyId },
+      select: { defaultFeeMinor: true },
+    });
+    return row?.defaultFeeMinor ?? 0n;
   }
 
   // ---- internals: tenant tx + views -----------------------------------------
@@ -319,51 +397,6 @@ export class ShippingRepository implements ShippingRepositoryPort {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
-  }
-
-  // ---- internals: fee deduction (decision D4) -------------------------------
-
-  /**
-   * Deduct `fee` from the order's `collectedAmount`, clamped at zero so the
-   * `orders_collected_check` CHECK is never violated, and record a `payment`
-   * order-activity row (the same kind orders' own service uses for a
-   * collected-amount change) so the deduction is visible in the order's own
-   * activity log. Returns the amount actually deducted.
-   */
-  private async deductShippingFee(
-    tx: Tx,
-    actor: WriteActor,
-    orderId: string,
-    fee: number,
-  ): Promise<number> {
-    if (fee <= 0) return 0;
-    const lockedOrder = await tx.$queryRaw<{ collected_amount: bigint }[]>`
-      SELECT collected_amount FROM public.orders
-       WHERE id = ${orderId}::uuid AND company_id = ${actor.companyId}::uuid
-       FOR UPDATE`;
-    const order = lockedOrder[0];
-    if (order === undefined) return 0;
-    const collected = Number(order.collected_amount);
-    const deducted = Math.min(fee, collected);
-    if (deducted <= 0) return 0;
-
-    await tx.order.updateMany({
-      where: { id: orderId, companyId: actor.companyId },
-      data: {
-        collectedAmount: { decrement: BigInt(deducted) },
-      } as Prisma.OrderUncheckedUpdateManyInput,
-    });
-    await tx.orderActivity.create({
-      data: {
-        companyId: actor.companyId,
-        orderId,
-        kind: "payment",
-        toValue: String(-deducted),
-        note: "Shipping fee deducted at delivery",
-        actorId: actor.actorId,
-      } as Prisma.OrderActivityUncheckedCreateInput,
-    });
-    return deducted;
   }
 
   // ---- internals: idempotency + error mapping -------------------------------
@@ -428,4 +461,10 @@ export class ShippingRepository implements ShippingRepositoryPort {
     }
     return error;
   }
+}
+
+/** What pricing a shipment needs to know about its order. */
+interface ShippableOrder {
+  readonly salesChannel: string | null;
+  readonly shippingFee: bigint;
 }

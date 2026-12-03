@@ -12,7 +12,7 @@ signature-verified instead, see below).
 
 A **carrier-abstraction layer** over Egyptian carriers (Bosta and others), bulk
 shipping + waybill printing, configurable zones, reliable inbound webhooks
-(queued + retried), in-order tracking, and shipping-fee deduction from collected.
+(queued + retried), in-order tracking, and a default, editable cost per shipment.
 Follows [../api-conventions.md](../api-conventions.md).
 
 ## Resources
@@ -26,6 +26,9 @@ Follows [../api-conventions.md](../api-conventions.md).
 | Method | Path                                          | Purpose                                                                                                                                                                              | Permission        |
 | ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
 | GET    | `/v1/shipping/carriers`                       | Available carriers (today: `manual` only, D1).                                                                                                                                       | `shipping.read`   |
+| GET    | `/v1/shipping/settings`                       | Default shipping cost (`defaultFeeMinor`) and the customer price prefilled on manual orders (`manualOrderFeeMinor`, 8000 until set).                                                 | `shipping.read`   |
+| PUT    | `/v1/shipping/settings`                       | Set both (both required). Existing shipments and orders keep theirs.                                                                                                                 | `shipping.manage` |
+| PUT    | `/v1/shipping/shipments/{shipmentId}/fee`     | Set one shipment's cost (`feeMinor`), in any status.                                                                                                                                 | `shipping.manage` |
 | POST   | `/v1/shipping/shipments`                      | Create a shipment for an order. Idempotency-Key.                                                                                                                                     | `shipping.manage` |
 | POST   | `/v1/shipping/shipments/bulk`                 | Bulk-create shipments from a list of order ids (per-item results).                                                                                                                   | `shipping.manage` |
 | GET    | `/v1/shipping/shipments/{shipmentId}`         | Shipment + tracking.                                                                                                                                                                 | `shipping.read`   |
@@ -67,8 +70,11 @@ Follows [../api-conventions.md](../api-conventions.md).
   principle as tenant resolution everywhere else in the API. The retry
   worker's cross-tenant _claim_ step is the one deliberate exception to
   per-request tenant scoping (see the M12.4 migration's header for why).
-- Shipping fees are a **simple deduction** from the collected amount at
-  delivery in this epic; matching that fee against carrier remittance/invoices
+- `fee` is what the carrier charges us. A storefront order's shipment is stamped
+  with the order's own shipping price; a free-shipping one, and every staff-entered
+  order, with the company default. It is **never deducted** from the order's collected amount (until
+  2026-12-03 it was, at delivery, but nothing ever set a fee). The P&L costs it
+  by creation date; the cash center by delivery date. Matching it against carrier remittance/invoices
   ("working shipping reconciliation") is EPIC-13.
 - Waybill generation returns **tracking/label metadata only** in this epic — no
   PDF body. PDF rendering reuses the vetted PDF library EPIC-13 needs for

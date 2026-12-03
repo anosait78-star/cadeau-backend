@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Res,
   UseGuards,
 } from "@nestjs/common";
@@ -38,7 +39,9 @@ import {
   ConnectCarrierDto,
   CreateShipmentDto,
   ShipmentDto,
+  ShippingSettingsDto,
   TransitionShipmentDto,
+  UpdateShipmentFeeDto,
   WaybillDto,
 } from "./dto/shipping.dto";
 
@@ -66,6 +69,31 @@ const IDEMPOTENCY_HEADER = "Idempotency-Key";
 @ApiBearerAuth()
 export class ShippingController {
   constructor(private readonly service: ShippingService) {}
+
+  @Get("settings")
+  @RequireCapability({ feature: SHIPPING_FEATURE, permission: "shipping.read" })
+  @ApiOperation({ summary: "Default shipping cost", operationId: "getShippingSettings" })
+  @ApiOkResponse({ type: ShippingSettingsDto })
+  async getSettings(@CurrentUser() principal: RequestPrincipal): Promise<ShippingSettingsDto> {
+    return this.service.getSettings(principal);
+  }
+
+  @Put("settings")
+  @RequireCapability({ feature: SHIPPING_FEATURE, permission: "shipping.manage" })
+  @ApiOperation({
+    summary: "Set the default cost of new shipments (existing ones keep theirs)",
+    operationId: "updateShippingSettings",
+  })
+  @ApiOkResponse({ type: ShippingSettingsDto })
+  async updateSettings(
+    @CurrentUser() principal: RequestPrincipal,
+    @Body() body: ShippingSettingsDto,
+  ): Promise<ShippingSettingsDto> {
+    return this.service.updateSettings(principal, {
+      defaultFeeMinor: body.defaultFeeMinor,
+      manualOrderFeeMinor: body.manualOrderFeeMinor,
+    });
+  }
 
   @Get("carriers")
   @RequireCapability({ feature: SHIPPING_FEATURE, permission: "shipping.read" })
@@ -213,6 +241,18 @@ export class ShippingController {
     @Param("orderId", ParseUUIDPipe) orderId: string,
   ): Promise<ShipmentDto> {
     return ShipmentDto.from(await this.service.getByOrder(principal, orderId));
+  }
+
+  @Put("shipments/:shipmentId/fee")
+  @RequireCapability({ feature: SHIPPING_FEATURE, permission: "shipping.manage" })
+  @ApiOperation({ summary: "Set one shipment's cost", operationId: "updateShipmentFee" })
+  @ApiOkResponse({ type: ShipmentDto })
+  async updateFee(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("shipmentId", ParseUUIDPipe) shipmentId: string,
+    @Body() body: UpdateShipmentFeeDto,
+  ): Promise<ShipmentDto> {
+    return ShipmentDto.from(await this.service.updateFee(principal, shipmentId, body.feeMinor));
   }
 
   @Post("shipments/:shipmentId/status")

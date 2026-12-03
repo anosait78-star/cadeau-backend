@@ -95,9 +95,13 @@ atomic sequential monthly close, and computed cash-center/P&L reports. Design:
   `orders`, `expenses`, `purchase_order_payments`, `refunds`, `shipments`,
   `invoices`, and `order_items` at request time; no ledger table. Documented
   approximations: `collectedMinor` sums `orders.collectedAmount` by
-  `orders.updatedAt` (not a per-collection-event figure); `cogsMinor` sums
-  `order_items.costSnapshot × quantity` by `orders.createdAt`. Precise
-  per-event timing is EPIC-14's job.
+  `orders.updatedAt` (not a per-collection-event figure).
+- **P&L**: an order counts when it becomes `ready` and is taken back if later
+  cancelled, returned or marked test. `netRevenueMinor` = goods + shipping
+  revenue − `vendorDuesMinor`; `grossProfitMinor` = net revenue − `ownCostMinor`
+  − `shippingCostMinor`; `netIncomeMinor` = gross profit − expenses. Shipments
+  cost their `fee` by creation date, returned ones included, cancelled ones and
+  test orders not. `unpricedVendorLines` counts vendor lines costed at zero.
 
 ## Deviations from the original draft
 

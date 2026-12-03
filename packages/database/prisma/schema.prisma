@@ -144,6 +144,7 @@ model Company {
   purchaseOrderPayments       PurchaseOrderPayment[]
   expenses                    Expense[]
   taxSettings                 TaxSettings?
+  shippingSettings                     ShippingSettings?
   invoiceSequence             InvoiceSequence?
   invoices                    Invoice[]
   invoiceLines                InvoiceLine[]
@@ -1353,6 +1354,20 @@ model Shipment {
   @@index([orderId], map: "shipments_order_idx")
   @@index([companyId, status], map: "shipments_status_idx")
   @@map("shipments")
+}
+
+/// One row per company: the default carrier cost stamped on each new shipment.
+model ShippingSettings {
+  companyId           String   @id @map("company_id") @db.Uuid
+  defaultFeeMinor     BigInt   @default(0) @map("default_fee_minor")
+  /// What the customer pays for shipping on a staff-entered order; prefills the form.
+  manualOrderFeeMinor BigInt   @default(8000) @map("manual_order_fee_minor")
+  updatedBy           String?  @map("updated_by") @db.Uuid
+  updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("shipping_settings")
 }
 
 /// A tenant's connection to a real carrier (e.g. Bosta). `apiKeyEncrypted` is

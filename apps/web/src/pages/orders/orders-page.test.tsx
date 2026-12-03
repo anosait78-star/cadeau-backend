@@ -521,8 +521,12 @@ describe("OrdersPage", () => {
     const call = fetchMock.mock.calls.find(
       ([u, i]) => String(u).match(/\/orders$/) !== null && (i as RequestInit)?.method === "POST",
     );
-    const body = JSON.parse(String((call?.[1] as RequestInit).body)) as { warehouseId: string };
+    const body = JSON.parse(String((call?.[1] as RequestInit).body)) as {
+      warehouseId: string;
+      shippingFee: number;
+    };
     expect(body.warehouseId).toBe("w1");
+    expect(body.shippingFee).toBe(8000);
   });
 
   it("blocks submit until a warehouse is chosen when there is no default", async () => {
@@ -653,7 +657,8 @@ describe("OrdersPage", () => {
     await user.clear(paid);
     await user.type(paid, "1");
     const remaining = screen.getByLabelText("Remaining amount");
-    expect(remaining).toHaveValue("-1.00");
+    // A zero-priced line plus the default 80 shipping, less the 1 paid.
+    expect(remaining).toHaveValue("79.00");
   });
 
   it("keeps notes optional and sends them when filled", async () => {

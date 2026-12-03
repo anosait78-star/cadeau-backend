@@ -75,6 +75,8 @@ interface ProfitabilityBucketRow {
   readonly bucket: Date;
   readonly revenue_minor: bigint | null;
   readonly cogs_minor: bigint | null;
+  readonly vendor_minor: bigint | null;
+  readonly shipping_cost_minor: bigint | null;
   readonly expenses_minor: bigint | null;
 }
 
@@ -365,13 +367,17 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
       const rows = await this.profitabilityBuckets(tx, companyId, window, "month");
       let revenueMinor = 0;
       let cogsMinor = 0;
+      let vendorDuesMinor = 0;
+      let shippingCostMinor = 0;
       let expensesMinor = 0;
       for (const row of rows) {
         revenueMinor += Number(row.revenue_minor ?? 0n);
         cogsMinor += Number(row.cogs_minor ?? 0n);
+        vendorDuesMinor += Number(row.vendor_minor ?? 0n);
+        shippingCostMinor += Number(row.shipping_cost_minor ?? 0n);
         expensesMinor += Number(row.expenses_minor ?? 0n);
       }
-      return { revenueMinor, cogsMinor, expensesMinor };
+      return { revenueMinor, cogsMinor, vendorDuesMinor, shippingCostMinor, expensesMinor };
     });
   }
 
@@ -386,6 +392,8 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
         bucket: row.bucket.toISOString(),
         revenueMinor: Number(row.revenue_minor ?? 0n),
         cogsMinor: Number(row.cogs_minor ?? 0n),
+        vendorDuesMinor: Number(row.vendor_minor ?? 0n),
+        shippingCostMinor: Number(row.shipping_cost_minor ?? 0n),
         expensesMinor: Number(row.expenses_minor ?? 0n),
       }));
     });
@@ -404,6 +412,9 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
    *   vendor ledger, else the variant's current one); any other line its
    *   frozen `cost_snapshot`. Vendor accruals are therefore already costed;
    *   only manual vendor-ledger adjustments are added, by their own date.
+   * - Vendor cost is also returned on its own, to show revenue net of vendors.
+   * - Shipments cost their `fee` by creation date, returned ones included;
+   *   cancelled shipments and test orders are left out.
    * - Expenses count by `incurred_at`.
    *
    * Collected cash plays no part: that is the cash center's job.
@@ -436,49 +447,65 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
                  WHERE a.order_id = r.id AND a.kind = 'status_changed'
                    AND a.to_value IN (${Prisma.join(REVERSE_STATUSES)})
                    AND a.created_at >= r.ready_at) AS undone_at,
-               (SELECT COALESCE(sum(
-                         CASE WHEN EXISTS (
-                                SELECT 1 FROM public.company_members m
+               c.vendor_cost AS vendor, c.vendor_cost + c.own_cost AS cost
+          FROM recognised r
+          LEFT JOIN LATERAL (
+            SELECT COALESCE(sum(l.unit_cost * l.quantity) FILTER (WHERE l.is_vendor), 0) AS vendor_cost,
+                   COALESCE(sum(l.cost_snapshot * l.quantity) FILTER (WHERE NOT l.is_vendor), 0) AS own_cost
+              FROM (
+                SELECT oi.quantity, oi.cost_snapshot,
+                       (EXISTS (SELECT 1 FROM public.company_members m
                                  WHERE m.warehouse_id = oi.warehouse_id)
-                              OR EXISTS (
-                                SELECT 1 FROM public.storefront_connection_vendor_warehouses s
-                                 WHERE s.warehouse_id = oi.warehouse_id)
-                              THEN COALESCE(
-                                (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
-                                  WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
-                                  LIMIT 1),
-                                pv.wholesale_cost_minor, 0)
-                              ELSE oi.cost_snapshot END * oi.quantity), 0)
+                        OR EXISTS (SELECT 1 FROM public.storefront_connection_vendor_warehouses s
+                                    WHERE s.warehouse_id = oi.warehouse_id)) AS is_vendor,
+                       COALESCE(
+                         (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
+                           WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
+                           LIMIT 1),
+                         pv.wholesale_cost_minor) AS unit_cost
                   FROM public.order_items oi
                   JOIN public.product_variants pv ON pv.id = oi.variant_id
-                 WHERE oi.order_id = r.id) AS cost
-          FROM recognised r
+                 WHERE oi.order_id = r.id
+              ) l
+          ) c ON true
          WHERE r.ready_at IS NOT NULL
       )
       SELECT bucket,
              sum(revenue_minor)::bigint AS revenue_minor,
              sum(cogs_minor)::bigint AS cogs_minor,
+             sum(vendor_minor)::bigint AS vendor_minor,
+             sum(shipping_cost_minor)::bigint AS shipping_cost_minor,
              sum(expenses_minor)::bigint AS expenses_minor
         FROM (
           SELECT date_trunc(${unit}, ready_at) AS bucket,
-                 revenue AS revenue_minor, cost AS cogs_minor, 0::bigint AS expenses_minor
+                 revenue AS revenue_minor, cost AS cogs_minor, vendor AS vendor_minor,
+                 0::bigint AS shipping_cost_minor, 0::bigint AS expenses_minor
             FROM facts
            WHERE ready_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
           SELECT date_trunc(${unit}, undone_at) AS bucket,
-                 -revenue AS revenue_minor, -cost AS cogs_minor, 0::bigint AS expenses_minor
+                 -revenue, -cost, -vendor, 0::bigint, 0::bigint
             FROM facts
            WHERE undone_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
           SELECT date_trunc(${unit}, v.created_at) AS bucket,
-                 0::bigint, v.amount_minor, 0::bigint
+                 0::bigint, v.amount_minor, v.amount_minor, 0::bigint, 0::bigint
             FROM public.vendor_ledger_entries v
            WHERE v.company_id = ${companyId}::uuid
              AND v.kind = 'adjustment'
              AND v.created_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
+          SELECT date_trunc(${unit}, sh.created_at) AS bucket,
+                 0::bigint, 0::bigint, 0::bigint, sh.fee, 0::bigint
+            FROM public.shipments sh
+            JOIN public.orders o ON o.id = sh.order_id
+           WHERE sh.company_id = ${companyId}::uuid
+             AND sh.status <> 'cancelled'
+             AND o.status <> 'test'
+             AND sh.created_at BETWEEN ${window.from} AND ${window.to}
+          UNION ALL
           SELECT date_trunc(${unit}, e.incurred_at) AS bucket,
-                 0::bigint, 0::bigint, e.amount_minor
+                 0::bigint, 0::bigint, 0::bigint, 0::bigint, e.amount_minor
             FROM public.expenses e
            WHERE e.company_id = ${companyId}::uuid
              AND e.incurred_at BETWEEN ${window.from} AND ${window.to}

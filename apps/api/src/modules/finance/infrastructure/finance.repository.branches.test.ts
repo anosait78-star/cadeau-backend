@@ -857,7 +857,13 @@ describe("FinanceRepository — P&L report null-sum defaults", () => {
       revenueMinor: 0,
       shippingRevenueMinor: 0,
       reversalsMinor: 0,
+      vendorDuesMinor: 0,
+      netRevenueMinor: 0,
+      ownCostMinor: 0,
       cogsMinor: 0,
+      shippingCostMinor: 0,
+      grossProfitMinor: 0,
+      unpricedVendorLines: 0,
       expensesMinor: 0,
       netIncomeMinor: 0,
     });

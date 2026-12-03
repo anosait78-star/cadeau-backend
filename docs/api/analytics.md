@@ -80,6 +80,6 @@ metric (axis-specific columns), returned as a file attachment (D5).
   call) — an in-process TTL cache (D2), not a new infrastructure dependency.
 - Exports are permission-gated (`analytics.manage`) and durably audited
   (`audit_log`, action `analytics.exported`) before the file is returned.
-- Net income is computed on **collected** money, never invoiced/recognized
-  revenue (D4) — distinct from finance's invoice-based P&L
-  (`/v1/finance/reports/pnl`).
+- Profitability follows the same rule as the finance P&L
+  (`/v1/finance/reports/pnl`): recognised at `ready`, net of vendor dues, with
+  shipping cost.

@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog/confirm-dialog";
 import { ErrorState } from "@/components/states/error-state";
 import { LoadingState } from "@/components/states/loading-state";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   getOrder,
   transitionOrder,
@@ -24,6 +25,7 @@ import {
   getShipmentForOrder,
   issueWaybill,
   transitionShipment,
+  updateShipmentFee,
   type Shipment,
   type ShipmentStatus,
 } from "./shipping-api";
@@ -103,6 +105,17 @@ export function ShipmentSection({
     if (state.kind !== "ready") return;
     try {
       const shipment = await transitionShipment(state.shipment.id, toStatus);
+      setState({ kind: "ready", shipment });
+      onNotify(t("shipping.saved"));
+    } catch (error) {
+      onNotify(shipmentErrorText(error, t));
+    }
+  };
+
+  const onFeeSave = async (feeMinor: number): Promise<void> => {
+    if (state.kind !== "ready") return;
+    try {
+      const shipment = await updateShipmentFee(state.shipment.id, feeMinor);
       setState({ kind: "ready", shipment });
       onNotify(t("shipping.saved"));
     } catch (error) {
@@ -215,6 +228,7 @@ export function ShipmentSection({
           <ShipmentDetail
             shipment={state.shipment}
             onAdvance={onAdvance}
+            onFeeSave={onFeeSave}
             onWaybill={onWaybill}
             onCancelClick={() => setCancelDialogOpen(true)}
           />
@@ -249,11 +263,13 @@ export function ShipmentSection({
 function ShipmentDetail({
   shipment,
   onAdvance,
+  onFeeSave,
   onWaybill,
   onCancelClick,
 }: {
   shipment: Shipment;
   onAdvance: (toStatus: ShipmentStatus) => void | Promise<void>;
+  onFeeSave: (feeMinor: number) => Promise<void>;
   onWaybill: () => void | Promise<void>;
   onCancelClick: () => void;
 }): ReactNode {
@@ -278,6 +294,13 @@ function ShipmentDetail({
         </Field>
         <Field label={t("shipping.field.fee")}>{formatMoney(shipment.fee, locale)}</Field>
       </dl>
+
+      {/* A returned shipment still cost money, so its cost stays editable. */}
+      {shipment.status === "cancelled" ? null : (
+        <PermissionGate permission="shipping.manage">
+          <FeeEditor key={`${shipment.id}:${shipment.fee}`} fee={shipment.fee} onSave={onFeeSave} />
+        </PermissionGate>
+      )}
 
       {isDeadEnd ? null : (
         <PermissionGate permission="shipping.manage">
@@ -320,6 +343,55 @@ function ShipmentDetail({
           </div>
         </PermissionGate>
       )}
+    </div>
+  );
+}
+
+/** Edits what the carrier charges for this shipment, typed in pounds. */
+function FeeEditor({
+  fee,
+  onSave,
+}: {
+  fee: number;
+  onSave: (feeMinor: number) => Promise<void>;
+}): ReactNode {
+  const { t } = useI18n();
+  const [value, setValue] = useState(String(fee / 100));
+  const [saving, setSaving] = useState(false);
+  const minor = Math.round(Number(value) * 100);
+  const valid = value.trim().length > 0 && Number.isFinite(minor) && minor >= 0;
+
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      await onSave(minor);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label className="flex items-center gap-2">
+        <span className="text-muted-foreground">{t("shipping.fee.edit")}</span>
+        <Input
+          type="number"
+          min="0"
+          step="0.01"
+          inputMode="decimal"
+          className="w-28"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </label>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!valid || saving || minor === fee}
+        onClick={() => void save()}
+      >
+        {t("shipping.fee.save")}
+      </Button>
     </div>
   );
 }

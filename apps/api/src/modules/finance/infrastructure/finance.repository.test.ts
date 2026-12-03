@@ -1153,10 +1153,13 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
               {
                 goods_in: null,
                 shipping_in: null,
-                cost_in: null,
+                vendor_in: null,
+                own_in: null,
                 goods_out: null,
                 shipping_out: null,
-                cost_out: null,
+                vendor_out: null,
+                own_out: null,
+                unpriced: null,
                 ...facts,
               },
             ]
@@ -1170,13 +1173,17 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
     pnlFacts(queryRaw, {
       goods_in: 100000n,
       shipping_in: 10000n,
-      cost_in: 40000n,
+      vendor_in: 30000n,
+      own_in: 10000n,
       goods_out: 20000n,
       shipping_out: 2000n,
-      cost_out: 8000n,
+      vendor_out: 6000n,
+      own_out: 2000n,
+      unpriced: 3n,
     });
     models.expense.aggregate.mockResolvedValue({ _sum: { amountMinor: 15000n } });
     models.vendorLedgerEntry.aggregate.mockResolvedValue({ _sum: { amountMinor: 500n } });
+    models.shipment.aggregate.mockResolvedValue({ _sum: { fee: 6500n } });
 
     const report = await repo.getPnlReport(
       COMPANY,
@@ -1188,9 +1195,16 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
       revenueMinor: 100000 - 20000,
       shippingRevenueMinor: 10000 - 2000,
       reversalsMinor: 20000 + 2000,
-      cogsMinor: 40000 - 8000 + 500,
+      // Vendor corrections belong with what vendors are owed, not our own cost.
+      vendorDuesMinor: 30000 - 6000 + 500,
+      netRevenueMinor: 80000 + 8000 - 24500,
+      ownCostMinor: 10000 - 2000,
+      cogsMinor: 24500 + 8000,
+      shippingCostMinor: 6500,
+      grossProfitMinor: 63500 - 8000 - 6500,
       expensesMinor: 15000,
-      netIncomeMinor: 80000 + 8000 - 32500 - 15000,
+      netIncomeMinor: 49000 - 15000,
+      unpricedVendorLines: 3,
     });
     expect(report.previous).toBeUndefined();
   });
@@ -1218,6 +1232,8 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
     // A vendor line is costed at its wholesale price, an own line at its snapshot.
     expect(sql).toContain("wholesale_cost_minor");
     expect(sql).toContain("cost_snapshot");
+    // A delivered line nobody priced sits in the ledger at zero, flagged.
+    expect(sql).toContain("v.needs_pricing");
   });
 
   it("costs only vendor-ledger adjustments by their own date (accruals are in the order cost)", async () => {
@@ -1225,6 +1241,22 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
     pnlFacts(queryRaw, {});
     await repo.getPnlReport(COMPANY, "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.000Z");
     expect(models.vendorLedgerEntry.aggregate.mock.calls[0]![0].where.kind).toBe("adjustment");
+  });
+
+  it("costs shipments by creation date, skipping cancelled ones and test orders", async () => {
+    const { repo, models, queryRaw } = makeRepo();
+    pnlFacts(queryRaw, {});
+    await repo.getPnlReport(COMPANY, "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.000Z");
+    expect(models.shipment.aggregate.mock.calls[0]![0].where).toEqual({
+      companyId: COMPANY,
+      createdAt: {
+        gte: new Date("2026-01-01T00:00:00.000Z"),
+        lte: new Date("2026-01-31T23:59:59.000Z"),
+      },
+      // A returned shipment was still paid for, so only a cancelled one is out.
+      status: { not: "cancelled" },
+      order: { status: { not: "test" } },
+    });
   });
 
   it("computes the comparison period the same way", async () => {

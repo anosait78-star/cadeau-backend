@@ -337,11 +337,23 @@ export interface PnlPeriodView {
   readonly shippingRevenueMinor: number;
   /** Revenue (goods + shipping) taken back this period — shown, already netted above. */
   readonly reversalsMinor: number;
-  /** Cost of those same orders' lines (wholesale for vendor lines), net, plus vendor adjustments. */
+  /** What vendors are owed for those orders' lines (wholesale), net, plus manual corrections. */
+  readonly vendorDuesMinor: number;
+  /** revenue + shipping revenue − vendor dues: what the company itself earned. */
+  readonly netRevenueMinor: number;
+  /** Cost of the company's own lines (frozen cost snapshots), net. */
+  readonly ownCostMinor: number;
+  /** vendor dues + own cost. */
   readonly cogsMinor: number;
+  /** Carrier cost of shipments booked in the period (cancelled shipments excluded). */
+  readonly shippingCostMinor: number;
+  /** net revenue − own cost − shipping cost. */
+  readonly grossProfitMinor: number;
   readonly expensesMinor: number;
-  /** revenue + shipping − COGS − expenses. */
+  /** gross profit − expenses. */
   readonly netIncomeMinor: number;
+  /** Vendor lines counted at zero because nobody set a wholesale price. */
+  readonly unpricedVendorLines: number;
 }
 
 /** A computed P&L report, optionally with a comparison period. */

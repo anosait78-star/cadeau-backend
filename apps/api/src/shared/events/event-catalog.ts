@@ -223,9 +223,8 @@ export interface EventPayloads {
     readonly toStatus: string;
   };
   /**
-   * A shipment was delivered (EPIC-12). `feeMinor` is the shipping fee deducted
-   * from the order's `collectedAmount` at delivery (decision D4 — a simple
-   * deduction; reconciliation against carrier remittance is EPIC-13).
+   * A shipment was delivered (EPIC-12). `feeMinor` is what the carrier
+   * charges us; the order's `collectedAmount` is never reduced by it.
    */
   "shipment.delivered": {
     readonly shipmentId: string;
