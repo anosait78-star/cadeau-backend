@@ -585,7 +585,8 @@ function IndicatorsPanel({
           {t("finance.reports.pnl.unpriced", { count: unpriced.toLocaleString(locale) })}
         </p>
       ) : null}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
+      {/* Four across: five squeezed the larger sums into "…636.31". */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {breakdown.map((item) => (
           <StatCard
             key={item.key}
