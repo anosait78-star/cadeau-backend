@@ -86,6 +86,8 @@ const PROFITABILITY = {
     grossProfitMinor: 55500,
     expensesMinor: 20000,
     netIncomeMinor: 40000,
+    ownCostMinor: 10000,
+    unpricedVendorLines: 2,
   },
   previous: {
     revenueMinor: 80000,
@@ -193,6 +195,14 @@ describe("AnalyticsPage", () => {
     for (const figure of ["1,000.00", "300.00", "11.00", "555.00"]) {
       expect(screen.getAllByText(figure).length).toBeGreaterThan(0);
     }
+    // Our own goods' cost, and gross profit as a share of net revenue.
+    expect(screen.getByText("Our product cost")).toBeTruthy();
+    expect(screen.getAllByText("100.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("Gross margin")).toBeTruthy();
+    expect(screen.getByText("79.29%")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      "2 vendor items have no wholesale price",
+    );
   });
 
   it("opens the tab named in the query string", async () => {

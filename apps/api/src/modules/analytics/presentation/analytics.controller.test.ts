@@ -90,6 +90,8 @@ function profitability(): ProfitabilitySummary {
       grossProfitMinor: 60000,
       expensesMinor: 20000,
       netIncomeMinor: 40000,
+      ownCostMinor: 0,
+      unpricedVendorLines: 0,
     },
     previous: {
       revenueMinor: 80000,
@@ -100,6 +102,8 @@ function profitability(): ProfitabilitySummary {
       grossProfitMinor: 50000,
       expensesMinor: 20000,
       netIncomeMinor: 30000,
+      ownCostMinor: 0,
+      unpricedVendorLines: 0,
     },
     netIncomeDeltaPct: 33.33,
     series: [],

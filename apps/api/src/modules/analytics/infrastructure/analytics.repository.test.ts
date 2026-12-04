@@ -232,6 +232,7 @@ describe("AnalyticsRepository — profitability series", () => {
         vendorDuesMinor: 30000,
         shippingCostMinor: 6500,
         expensesMinor: 20000,
+        unpricedVendorLines: 0,
       },
       {
         bucket: "2026-01-02T00:00:00.000Z",
@@ -240,6 +241,7 @@ describe("AnalyticsRepository — profitability series", () => {
         vendorDuesMinor: 0,
         shippingCostMinor: 0,
         expensesMinor: 7300,
+        unpricedVendorLines: 0,
       },
     ]);
   });
@@ -374,6 +376,7 @@ describe("AnalyticsRepository — profitability", () => {
         vendor_minor: 12000n,
         shipping_cost_minor: 3000n,
         expenses_minor: 5000n,
+        unpriced_lines: 2n,
       },
       {
         bucket: new Date("2026-02-01"),
@@ -382,6 +385,7 @@ describe("AnalyticsRepository — profitability", () => {
         vendor_minor: 5000n,
         shipping_cost_minor: null,
         expenses_minor: null,
+        unpriced_lines: 1n,
       },
     ]);
     const facts = await repo.getProfitabilityFacts(COMPANY, WINDOW);
@@ -391,6 +395,7 @@ describe("AnalyticsRepository — profitability", () => {
       vendorDuesMinor: 17000,
       shippingCostMinor: 3000,
       expensesMinor: 5000,
+      unpricedVendorLines: 3,
     });
   });
 
@@ -417,6 +422,17 @@ describe("AnalyticsRepository — profitability", () => {
     expect(sql).toContain("v.kind = 'adjustment'");
   });
 
+  it("counts unpriced vendor lines the way the finance P&L does", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await repo.getProfitabilitySeries(COMPANY, WINDOW, "day");
+    const { sql } = bucketsSql(queryRaw);
+    expect(sql).toContain("v.needs_pricing");
+    expect(sql).toContain("pv.wholesale_cost_minor IS NULL");
+    // A reversed order is no longer one to price.
+    expect(sql).toContain("undone_at IS NULL");
+  });
+
   it("costs shipments by creation date, skipping cancelled ones and test orders", async () => {
     const { repo, queryRaw } = makeRepo();
     queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
@@ -436,6 +452,7 @@ describe("AnalyticsRepository — profitability", () => {
       vendorDuesMinor: 0,
       shippingCostMinor: 0,
       expensesMinor: 0,
+      unpricedVendorLines: 0,
     });
   });
 });

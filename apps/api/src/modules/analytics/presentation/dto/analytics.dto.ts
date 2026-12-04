@@ -292,12 +292,22 @@ export class ProfitabilityPeriodDto {
   vendorDuesMinor!: number;
   @ApiProperty({ example: 1100000, description: "Revenue − vendor dues." })
   netRevenueMinor!: number;
+  @ApiProperty({
+    example: 200000,
+    description: "Our own goods' cost: cogsMinor − vendorDuesMinor.",
+  })
+  ownCostMinor!: number;
   @ApiProperty({ example: 50000, description: "Carrier cost of shipments created in the period." })
   shippingCostMinor!: number;
   @ApiProperty({ example: 850000, description: "Revenue − product cost − shipping cost." })
   grossProfitMinor!: number;
   @ApiProperty({ example: 200000, description: "Integer minor units." }) expensesMinor!: number;
   @ApiProperty({ example: 700000, description: "Integer minor units." }) netIncomeMinor!: number;
+  @ApiProperty({
+    example: 0,
+    description: "Vendor lines with no wholesale price, costed at zero (same count as the P&L).",
+  })
+  unpricedVendorLines!: number;
 
   static from(view: ProfitabilityPeriod): ProfitabilityPeriodDto {
     const dto = new ProfitabilityPeriodDto();
@@ -309,6 +319,8 @@ export class ProfitabilityPeriodDto {
     dto.grossProfitMinor = view.grossProfitMinor;
     dto.expensesMinor = view.expensesMinor;
     dto.netIncomeMinor = view.netIncomeMinor;
+    dto.ownCostMinor = view.ownCostMinor;
+    dto.unpricedVendorLines = view.unpricedVendorLines;
     return dto;
   }
 }

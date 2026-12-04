@@ -78,6 +78,7 @@ interface ProfitabilityBucketRow {
   readonly vendor_minor: bigint | null;
   readonly shipping_cost_minor: bigint | null;
   readonly expenses_minor: bigint | null;
+  readonly unpriced_lines?: bigint | null;
 }
 
 interface VendorRow {
@@ -370,14 +371,23 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
       let vendorDuesMinor = 0;
       let shippingCostMinor = 0;
       let expensesMinor = 0;
+      let unpricedVendorLines = 0;
       for (const row of rows) {
         revenueMinor += Number(row.revenue_minor ?? 0n);
         cogsMinor += Number(row.cogs_minor ?? 0n);
         vendorDuesMinor += Number(row.vendor_minor ?? 0n);
         shippingCostMinor += Number(row.shipping_cost_minor ?? 0n);
         expensesMinor += Number(row.expenses_minor ?? 0n);
+        unpricedVendorLines += Number(row.unpriced_lines ?? 0n);
       }
-      return { revenueMinor, cogsMinor, vendorDuesMinor, shippingCostMinor, expensesMinor };
+      return {
+        revenueMinor,
+        cogsMinor,
+        vendorDuesMinor,
+        shippingCostMinor,
+        expensesMinor,
+        unpricedVendorLines,
+      };
     });
   }
 
@@ -395,6 +405,7 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
         vendorDuesMinor: Number(row.vendor_minor ?? 0n),
         shippingCostMinor: Number(row.shipping_cost_minor ?? 0n),
         expensesMinor: Number(row.expenses_minor ?? 0n),
+        unpricedVendorLines: Number(row.unpriced_lines ?? 0n),
       }));
     });
   }
@@ -413,6 +424,9 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
    *   frozen `cost_snapshot`. Vendor accruals are therefore already costed;
    *   only manual vendor-ledger adjustments are added, by their own date.
    * - Vendor cost is also returned on its own, to show revenue net of vendors.
+   * - Vendor lines with no wholesale price (the ledger's `needs_pricing`, else no
+   *   price on the variant) are counted, as the P&L counts them: they cost zero,
+   *   so profit reads high until they are priced. Reversed orders are left out.
    * - Shipments cost their `fee` by creation date, returned ones included;
    *   cancelled shipments and test orders are left out.
    * - Expenses count by `incurred_at`.
@@ -447,11 +461,13 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
                  WHERE a.order_id = r.id AND a.kind = 'status_changed'
                    AND a.to_value IN (${Prisma.join(REVERSE_STATUSES)})
                    AND a.created_at >= r.ready_at) AS undone_at,
-               c.vendor_cost AS vendor, c.vendor_cost + c.own_cost AS cost
+               c.vendor_cost AS vendor, c.vendor_cost + c.own_cost AS cost,
+               c.unpriced
           FROM recognised r
           LEFT JOIN LATERAL (
             SELECT COALESCE(sum(l.unit_cost * l.quantity) FILTER (WHERE l.is_vendor), 0) AS vendor_cost,
-                   COALESCE(sum(l.cost_snapshot * l.quantity) FILTER (WHERE NOT l.is_vendor), 0) AS own_cost
+                   COALESCE(sum(l.cost_snapshot * l.quantity) FILTER (WHERE NOT l.is_vendor), 0) AS own_cost,
+                   count(*) FILTER (WHERE l.is_vendor AND l.unpriced) AS unpriced
               FROM (
                 SELECT oi.quantity, oi.cost_snapshot,
                        (EXISTS (SELECT 1 FROM public.company_members m
@@ -462,7 +478,12 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
                          (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
                            WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
                            LIMIT 1),
-                         pv.wholesale_cost_minor) AS unit_cost
+                         pv.wholesale_cost_minor) AS unit_cost,
+                       COALESCE(
+                         (SELECT v.needs_pricing FROM public.vendor_ledger_entries v
+                           WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
+                           LIMIT 1),
+                         pv.wholesale_cost_minor IS NULL) AS unpriced
                   FROM public.order_items oi
                   JOIN public.product_variants pv ON pv.id = oi.variant_id
                  WHERE oi.order_id = r.id
@@ -475,28 +496,30 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
              sum(cogs_minor)::bigint AS cogs_minor,
              sum(vendor_minor)::bigint AS vendor_minor,
              sum(shipping_cost_minor)::bigint AS shipping_cost_minor,
-             sum(expenses_minor)::bigint AS expenses_minor
+             sum(expenses_minor)::bigint AS expenses_minor,
+             sum(unpriced_lines)::bigint AS unpriced_lines
         FROM (
           SELECT date_trunc(${unit}, ready_at) AS bucket,
                  revenue AS revenue_minor, cost AS cogs_minor, vendor AS vendor_minor,
-                 0::bigint AS shipping_cost_minor, 0::bigint AS expenses_minor
+                 0::bigint AS shipping_cost_minor, 0::bigint AS expenses_minor,
+                 CASE WHEN undone_at IS NULL THEN unpriced ELSE 0 END AS unpriced_lines
             FROM facts
            WHERE ready_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
           SELECT date_trunc(${unit}, undone_at) AS bucket,
-                 -revenue, -cost, -vendor, 0::bigint, 0::bigint
+                 -revenue, -cost, -vendor, 0::bigint, 0::bigint, 0::bigint
             FROM facts
            WHERE undone_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
           SELECT date_trunc(${unit}, v.created_at) AS bucket,
-                 0::bigint, v.amount_minor, v.amount_minor, 0::bigint, 0::bigint
+                 0::bigint, v.amount_minor, v.amount_minor, 0::bigint, 0::bigint, 0::bigint
             FROM public.vendor_ledger_entries v
            WHERE v.company_id = ${companyId}::uuid
              AND v.kind = 'adjustment'
              AND v.created_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
           SELECT date_trunc(${unit}, sh.created_at) AS bucket,
-                 0::bigint, 0::bigint, 0::bigint, sh.fee, 0::bigint
+                 0::bigint, 0::bigint, 0::bigint, sh.fee, 0::bigint, 0::bigint
             FROM public.shipments sh
             JOIN public.orders o ON o.id = sh.order_id
            WHERE sh.company_id = ${companyId}::uuid
@@ -505,7 +528,7 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
              AND sh.created_at BETWEEN ${window.from} AND ${window.to}
           UNION ALL
           SELECT date_trunc(${unit}, e.incurred_at) AS bucket,
-                 0::bigint, 0::bigint, 0::bigint, 0::bigint, e.amount_minor
+                 0::bigint, 0::bigint, 0::bigint, 0::bigint, e.amount_minor, 0::bigint
             FROM public.expenses e
            WHERE e.company_id = ${companyId}::uuid
              AND e.incurred_at BETWEEN ${window.from} AND ${window.to}

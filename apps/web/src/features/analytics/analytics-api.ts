@@ -110,11 +110,15 @@ export interface ProfitabilityPeriod {
   readonly vendorDuesMinor: number;
   /** Revenue − vendor dues. */
   readonly netRevenueMinor: number;
+  /** Our own goods' cost (cogs − vendor dues); absent from an older API. */
+  readonly ownCostMinor?: number;
   readonly shippingCostMinor: number;
   /** Revenue − all product cost − shipping cost. */
   readonly grossProfitMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
+  /** Vendor lines with no wholesale price, costed at zero. */
+  readonly unpricedVendorLines?: number;
 }
 
 /** One bucket of the profitability series. */

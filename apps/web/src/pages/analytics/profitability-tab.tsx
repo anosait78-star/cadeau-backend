@@ -1,6 +1,7 @@
 import {
   ArrowDownToLine,
   Coins,
+  Package,
   Percent,
   PieChart,
   ShoppingCart,
@@ -33,9 +34,13 @@ function percentChange(current: number, previous: number): number | null {
   return ((current - previous) / previous) * 100;
 }
 
-/** Net income as a share of net revenue; `null` when there was none. */
-function marginPct(netRevenueMinor: number, netIncomeMinor: number): number | null {
-  return netRevenueMinor === 0 ? null : (netIncomeMinor / netRevenueMinor) * 100;
+/** A profit as a share of net revenue; `null` when there was none. */
+function marginPct(netRevenueMinor: number, profitMinor: number): number | null {
+  return netRevenueMinor === 0 ? null : (profitMinor / netRevenueMinor) * 100;
+}
+
+function percentText(value: number | null, locale: string): string {
+  return value === null ? DASH : `${value.toLocaleString(locale, { maximumFractionDigits: 2 })}%`;
 }
 
 /** Whole months the window spans, never less than one, for the monthly averages. */
@@ -544,9 +549,13 @@ function IndicatorsPanel({
     );
   }
 
-  const { revenueMinor, vendorDuesMinor, netRevenueMinor, shippingCostMinor } = summary.current;
+  const { revenueMinor, cogsMinor, vendorDuesMinor, netRevenueMinor, shippingCostMinor } =
+    summary.current;
   const { grossProfitMinor, expensesMinor, netIncomeMinor } = summary.current;
+  const ownCostMinor = summary.current.ownCostMinor ?? cogsMinor - vendorDuesMinor;
+  const unpriced = summary.current.unpricedVendorLines ?? 0;
   const margin = marginPct(netRevenueMinor, netIncomeMinor);
+  const grossMargin = marginPct(netRevenueMinor, grossProfitMinor);
   /*
    * Break-even: expenses ÷ the contribution margin — the share of net
    * revenue left after goods and shipping are paid for. With nothing sold there is no
@@ -558,6 +567,7 @@ function IndicatorsPanel({
   const breakdown = [
     { key: "orderValue", tone: "info", icon: ShoppingCart, minor: revenueMinor },
     { key: "vendorDues", tone: "violet", icon: Store, minor: vendorDuesMinor },
+    { key: "ownCost", tone: "warning", icon: Package, minor: ownCostMinor },
     { key: "shippingCost", tone: "primary", icon: Truck, minor: shippingCostMinor },
     { key: "grossProfit", tone: "success", icon: Coins, minor: grossProfitMinor },
   ] as const;
@@ -567,7 +577,15 @@ function IndicatorsPanel({
       title={t("analytics.profitability.indicators.title")}
       hint={t("analytics.profitability.indicators.hint")}
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      {unpriced > 0 ? (
+        <p
+          role="status"
+          className="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning"
+        >
+          {t("finance.reports.pnl.unpriced", { count: unpriced.toLocaleString(locale) })}
+        </p>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
         {breakdown.map((item) => (
           <StatCard
             key={item.key}
@@ -597,14 +615,17 @@ function IndicatorsPanel({
           hint={t("analytics.profitability.indicators.perMonth")}
         />
         <StatCard
+          tone="success"
+          icon={Percent}
+          label={t("analytics.profitability.indicators.grossMargin")}
+          value={percentText(grossMargin, locale)}
+          hint={t("analytics.profitability.indicators.grossMarginHint")}
+        />
+        <StatCard
           tone="info"
           icon={Percent}
           label={t("analytics.profitability.indicators.netMargin")}
-          value={
-            margin === null
-              ? DASH
-              : `${margin.toLocaleString(locale, { maximumFractionDigits: 2 })}%`
-          }
+          value={percentText(margin, locale)}
           hint={t("analytics.profitability.indicators.netMarginHint")}
         />
         <StatCard

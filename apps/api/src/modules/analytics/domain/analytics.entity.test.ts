@@ -190,7 +190,9 @@ describe("computeProfitabilityPeriod / computeProfitabilitySummary", () => {
       expensesMinor: 30000,
     });
     expect(period.netRevenueMinor).toBe(100000);
+    expect(period.ownCostMinor).toBe(22500);
     expect(period.grossProfitMinor).toBe(71000);
+    expect(period.unpricedVendorLines).toBe(0);
     expect(period.netIncomeMinor).toBe(41000);
   });
 

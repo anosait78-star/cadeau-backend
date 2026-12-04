@@ -224,6 +224,8 @@ export interface ProfitabilityPeriodFacts {
   /** Carrier cost of shipments booked in the period. */
   readonly shippingCostMinor: number;
   readonly expensesMinor: number;
+  /** Vendor lines still without a wholesale price (costed at zero). */
+  readonly unpricedVendorLines?: number;
 }
 
 /** One period's net income on recognised revenue (orders that became ready). */
@@ -233,11 +235,15 @@ export interface ProfitabilityPeriod {
   readonly vendorDuesMinor: number;
   /** Revenue left after paying vendors: what the company itself earned. */
   readonly netRevenueMinor: number;
+  /** The part of cogsMinor for our own goods (cogs − vendor dues). */
+  readonly ownCostMinor: number;
   readonly shippingCostMinor: number;
   /** revenue − all product cost − shipping cost. */
   readonly grossProfitMinor: number;
   readonly expensesMinor: number;
   readonly netIncomeMinor: number;
+  /** Vendor lines still without a wholesale price, so costed at zero. */
+  readonly unpricedVendorLines: number;
 }
 
 /**
@@ -252,10 +258,12 @@ export function computeProfitabilityPeriod(facts: ProfitabilityPeriodFacts): Pro
     cogsMinor: facts.cogsMinor,
     vendorDuesMinor: facts.vendorDuesMinor,
     netRevenueMinor: facts.revenueMinor - facts.vendorDuesMinor,
+    ownCostMinor: facts.cogsMinor - facts.vendorDuesMinor,
     shippingCostMinor: facts.shippingCostMinor,
     grossProfitMinor,
     expensesMinor: facts.expensesMinor,
     netIncomeMinor: grossProfitMinor - facts.expensesMinor,
+    unpricedVendorLines: facts.unpricedVendorLines ?? 0,
   };
 }
 
