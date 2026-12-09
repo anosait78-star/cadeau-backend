@@ -332,6 +332,34 @@ describe("OrdersService", () => {
       );
     });
 
+    it("audits and emits payment.collected when completing collects the balance", async () => {
+      h.repo.transition.mockResolvedValueOnce({
+        order: order({ status: "completed", collectedAmount: 100000, paymentStatus: "paid" }),
+        fromStatus: "delivered",
+        toStatus: "completed",
+        collectedDelta: 50000,
+      });
+      await h.service.transition(principal(), ORDER, { toStatus: "completed" });
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "order.payment_collected",
+          changes: { amountMinor: 50000 },
+        }),
+      );
+      expect(h.events.publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "payment.collected",
+          payload: expect.objectContaining({ amountMinor: 50000 }),
+        }),
+      );
+    });
+
+    it("emits no payment.collected for a transition that collected nothing", async () => {
+      await h.service.transition(principal(), ORDER, { toStatus: "processing" });
+      const paymentEmit = h.events.publish.mock.calls.find(([e]) => e.type === "payment.collected");
+      expect(paymentEmit).toBeUndefined();
+    });
+
     it("maps an illegal transition to 422", async () => {
       h.repo.transition.mockRejectedValueOnce(new IllegalTransitionError("new", "delivered"));
       await expect(

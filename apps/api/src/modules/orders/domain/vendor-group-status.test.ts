@@ -9,10 +9,23 @@ import {
 } from "./vendor-group-status";
 
 describe("vendor group status machine (Vendor Accounts, Phase 3)", () => {
-  it("recognizes the 4 lifecycle states", () => {
-    expect(VENDOR_GROUP_STATUSES).toHaveLength(4);
+  it("recognizes the 5 lifecycle states", () => {
+    expect(VENDOR_GROUP_STATUSES).toHaveLength(5);
     expect(isValidVendorGroupStatus("processing")).toBe(true);
+    expect(isValidVendorGroupStatus("completed")).toBe(true);
     expect(isValidVendorGroupStatus("nope")).toBe(false);
+  });
+
+  it("never lets a vendor complete their own group (the company completes the order)", () => {
+    expect(canVendorAdvance("delivered", "completed")).toBe(false);
+    expect(canVendorAdvance("new", "completed")).toBe(false);
+    expect(canVendorAdvance("completed", "delivered")).toBe(false);
+  });
+
+  it("aggregates a fully completed order as completed", () => {
+    expect(aggregateVendorOrderStatus([{ status: "completed" }, { status: "completed" }])).toBe(
+      "completed",
+    );
   });
 
   it("lets a vendor take the next step forward", () => {

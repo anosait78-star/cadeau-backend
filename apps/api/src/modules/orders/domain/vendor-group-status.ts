@@ -18,10 +18,20 @@
  *
  * A vendor group always starts at `"new"` (set only by the Parent Order's own
  * `processing` transition — see `OrdersRepository.materializeVendorGroups`).
+ *
+ * `"completed"` (2026-12-10) is set only when the company completes the Parent
+ * Order (`OrdersRepository.transition`): that is when the order counts as
+ * fully paid and the vendor is owed. A vendor can never set it themselves.
  */
 
-/** The 4 vendor group lifecycle states, in lifecycle order. */
-export const VENDOR_GROUP_STATUSES = ["new", "processing", "ready", "delivered"] as const;
+/** The 5 vendor group lifecycle states, in lifecycle order. */
+export const VENDOR_GROUP_STATUSES = [
+  "new",
+  "processing",
+  "ready",
+  "delivered",
+  "completed",
+] as const;
 
 export type VendorGroupStatus = (typeof VENDOR_GROUP_STATUSES)[number];
 
@@ -37,10 +47,10 @@ export function isValidVendorGroupStatus(value: string): value is VendorGroupSta
 /**
  * Whether a **vendor** may move their own group from `from` to `to`: strictly
  * forward, any distance (`new → delivered` is legal), never backward and never
- * a no-op. `"delivered"` is terminal for them.
+ * a no-op. `"delivered"` is terminal for them: `"completed"` is the company's.
  */
 export function canVendorAdvance(from: VendorGroupStatus, to: VendorGroupStatus): boolean {
-  return rank(to) > rank(from);
+  return to !== "completed" && rank(to) > rank(from);
 }
 
 /**

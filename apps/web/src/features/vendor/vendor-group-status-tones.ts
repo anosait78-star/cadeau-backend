@@ -12,4 +12,5 @@ export const VENDOR_GROUP_STATUS_TONE: Readonly<Record<VendorGroupStatus, BadgeT
   processing: "warning",
   ready: "info",
   delivered: "success",
+  completed: "success",
 };

@@ -21,6 +21,7 @@ const COLUMN_ACCENT: Readonly<Record<VendorGroupStatus, string>> = {
   processing: "before:bg-warning",
   ready: "before:bg-primary",
   delivered: "before:bg-success",
+  completed: "before:bg-success",
 };
 
 /**
@@ -56,11 +57,12 @@ export function VendorOrdersBoard({
     processing: [],
     ready: [],
     delivered: [],
+    completed: [],
   };
   for (const group of groups) byStatus[group.status].push(group);
 
   return (
-    <div className="grid grid-cols-4 items-start gap-4">
+    <div className="grid grid-cols-5 items-start gap-4">
       {VENDOR_GROUP_STATUSES.map((status) => (
         <VendorStatusColumn
           key={status}

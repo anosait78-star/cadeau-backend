@@ -14,8 +14,14 @@ export interface VendorGroupItem {
   readonly imageUrl: string | null;
 }
 
-/** The 4-state vendor group lifecycle. */
-export const VENDOR_GROUP_STATUSES = ["new", "processing", "ready", "delivered"] as const;
+/** The 5-state vendor group lifecycle; `"completed"` is set only by the company completing the order. */
+export const VENDOR_GROUP_STATUSES = [
+  "new",
+  "processing",
+  "ready",
+  "delivered",
+  "completed",
+] as const;
 export type VendorGroupStatus = (typeof VENDOR_GROUP_STATUSES)[number];
 
 /**
@@ -32,7 +38,7 @@ export type VendorGroupStatus = (typeof VENDOR_GROUP_STATUSES)[number];
  */
 export function forwardVendorStatuses(from: VendorGroupStatus): readonly VendorGroupStatus[] {
   const start = VENDOR_GROUP_STATUSES.indexOf(from);
-  return VENDOR_GROUP_STATUSES.slice(start + 1);
+  return VENDOR_GROUP_STATUSES.slice(start + 1).filter((status) => status !== "completed");
 }
 
 /** The immediate next status, or `null` at `"delivered"` — the primary action. */

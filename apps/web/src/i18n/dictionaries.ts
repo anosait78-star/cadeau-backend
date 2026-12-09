@@ -1392,6 +1392,7 @@ export const en = {
   "vendor.group.status.processing": "Processing",
   "vendor.group.status.ready": "Ready",
   "vendor.group.status.delivered": "Delivered",
+  "vendor.group.status.completed": "Completed",
 
   "orders.vendorGroups.setStatus": "Change status",
   "orders.vendorGroups.overrideHint": "Managers can correct a vendor's status in either direction.",
@@ -2950,6 +2951,7 @@ export const ar: Record<TranslationKey, string> = {
   "vendor.group.status.processing": "جاري المعالجة",
   "vendor.group.status.ready": "جاهز",
   "vendor.group.status.delivered": "تم التسليم",
+  "vendor.group.status.completed": "مكتمل",
 
   "orders.vendorGroups.setStatus": "تغيير الحالة",
   "orders.vendorGroups.overrideHint": "يستطيع المدير تصحيح حالة التاجر في الاتجاهين.",

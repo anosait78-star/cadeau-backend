@@ -7,11 +7,13 @@
  *
  * The rules, as decided with the product owner:
  *
- * - A vendor is owed when the **order itself** enters `delivered`. Never the
- *   vendor group's own `delivered`: a vendor sets that one on themselves.
+ * - A vendor is owed when the **order itself** enters `completed` (moved from
+ *   `delivered` on 2026-12-10: completion is when the order counts as fully
+ *   paid). Never the vendor group's own status: a vendor sets that on themselves.
  * - A return after delivery (`delivered`/`completed` → `returned`) mirrors
- *   every accrual with a reversal. A return before delivery owes nothing and
- *   reverses nothing.
+ *   every accrual with a reversal. Orders delivered before 2026-12-10 accrued
+ *   on delivery, so `delivered` stays reversible; an order with no accruals
+ *   reverses nothing. A return before delivery owes nothing.
  * - Each line accrues at its variant's wholesale cost at that moment, frozen
  *   into the ledger row. A variant with no wholesale cost yet accrues at zero
  *   flagged `needsPricing`, completed later when the price is entered.
@@ -36,7 +38,7 @@ const REVERSIBLE_FROM: ReadonlySet<OrderStatus> = new Set(["delivered", "complet
 
 /** The ledger effect of moving an order from `from` to `to`. */
 export function vendorLedgerEffectOf(from: OrderStatus, to: OrderStatus): VendorLedgerEffect {
-  if (to === "delivered") return "accrue";
+  if (to === "completed") return "accrue";
   if (to === "returned" && REVERSIBLE_FROM.has(from)) return "reverse";
   return "none";
 }

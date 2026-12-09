@@ -62,7 +62,13 @@ function detailRow(extra: Record<string, unknown> = {}) {
 
 function makeRepo() {
   // Configurable state for the FOR UPDATE order lock and the stock level.
-  const lock = { status: "new", missing: false, warehouseId: null as string | null };
+  const lock = {
+    status: "new",
+    missing: false,
+    warehouseId: null as string | null,
+    total: 100000n,
+    collectedAmount: 100000n,
+  };
   const level = { onHand: 10n, committed: 0n };
   const models = {
     order: {
@@ -160,6 +166,8 @@ function makeRepo() {
                 status: lock.status,
                 customer_id: CUSTOMER,
                 warehouse_id: lock.warehouseId,
+                total: lock.total,
+                collected_amount: lock.collectedAmount,
               },
             ],
       );
@@ -487,12 +495,12 @@ describe("OrdersRepository — transition", () => {
       ];
     }
 
-    it("accrues each vendor line when the order enters delivered", async () => {
+    it("accrues each vendor line when the order enters completed", async () => {
       const { repo, models, lock } = makeRepo();
-      lock.status = "shipped";
+      lock.status = "delivered";
       models.orderItem.findMany.mockResolvedValueOnce(deliveredLines());
       models.warehouse.findMany.mockResolvedValueOnce([{ id: "w-vendor" }]);
-      await repo.transition(actor, "o1", { toStatus: "delivered", applyStock: false });
+      await repo.transition(actor, "o1", { toStatus: "completed", applyStock: false });
 
       const where = models.warehouse.findMany.mock.calls[0]![0].where as Record<string, unknown>;
       expect(where["id"]).toEqual({ in: ["w-vendor", "w-own"] });
@@ -527,13 +535,13 @@ describe("OrdersRepository — transition", () => {
 
     it("falls back to the order's warehouse for unrouted lines", async () => {
       const { repo, models, lock } = makeRepo();
-      lock.status = "shipped";
+      lock.status = "delivered";
       lock.warehouseId = "w-vendor";
       models.orderItem.findMany.mockResolvedValueOnce([
         { ...deliveredLines()[0]!, warehouseId: null },
       ]);
       models.warehouse.findMany.mockResolvedValueOnce([{ id: "w-vendor" }]);
-      await repo.transition(actor, "o1", { toStatus: "delivered", applyStock: false });
+      await repo.transition(actor, "o1", { toStatus: "completed", applyStock: false });
       const data = models.vendorLedgerEntry.createMany.mock.calls[0]![0].data as Record<
         string,
         unknown
@@ -543,20 +551,20 @@ describe("OrdersRepository — transition", () => {
 
     it("writes nothing when no line comes from a vendor warehouse", async () => {
       const { repo, models, lock } = makeRepo();
-      lock.status = "shipped";
+      lock.status = "delivered";
       models.orderItem.findMany.mockResolvedValueOnce([deliveredLines()[2]!]);
       models.warehouse.findMany.mockResolvedValueOnce([]);
-      await repo.transition(actor, "o1", { toStatus: "delivered", applyStock: false });
+      await repo.transition(actor, "o1", { toStatus: "completed", applyStock: false });
       expect(models.vendorLedgerEntry.createMany).not.toHaveBeenCalled();
     });
 
     it("skips the vendor lookup when no line has a warehouse at all", async () => {
       const { repo, models, lock } = makeRepo();
-      lock.status = "shipped";
+      lock.status = "delivered";
       models.orderItem.findMany.mockResolvedValueOnce([
         { ...deliveredLines()[0]!, warehouseId: null },
       ]);
-      await repo.transition(actor, "o1", { toStatus: "delivered", applyStock: false });
+      await repo.transition(actor, "o1", { toStatus: "completed", applyStock: false });
       expect(models.warehouse.findMany).not.toHaveBeenCalled();
       expect(models.vendorLedgerEntry.createMany).not.toHaveBeenCalled();
     });
@@ -609,6 +617,71 @@ describe("OrdersRepository — transition", () => {
       await repo.transition(actor, "o1", { toStatus: "returned", applyStock: false });
       expect(models.vendorLedgerEntry.findMany).not.toHaveBeenCalled();
       expect(models.vendorLedgerEntry.createMany).not.toHaveBeenCalled();
+    });
+
+    it("owes nothing when the order is only delivered", async () => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "shipped";
+      models.orderItem.findMany.mockResolvedValueOnce(deliveredLines());
+      models.warehouse.findMany.mockResolvedValueOnce([{ id: "w-vendor" }]);
+      await repo.transition(actor, "o1", { toStatus: "delivered", applyStock: false });
+      expect(models.vendorLedgerEntry.createMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("completing an order (2026-12-10)", () => {
+    it("records the outstanding balance as collected", async () => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "delivered";
+      lock.total = 100000n;
+      lock.collectedAmount = 50000n;
+      const change = await repo.transition(actor, "o1", {
+        toStatus: "completed",
+        applyStock: false,
+      });
+
+      expect(change?.collectedDelta).toBe(50000);
+      const patch = models.order.updateMany.mock.calls[0]![0].data as Record<string, unknown>;
+      expect(patch["collectedAmount"]).toBe(100000n);
+      expect(patch["paymentStatus"]).toBe("paid");
+      const kinds = models.orderActivity.create.mock.calls.map(
+        ([arg]) => (arg as { data: { kind: string } }).data.kind,
+      );
+      expect(kinds).toContain("payment");
+    });
+
+    it("collects nothing more on an order already fully paid", async () => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "delivered";
+      const change = await repo.transition(actor, "o1", {
+        toStatus: "completed",
+        applyStock: false,
+      });
+
+      expect(change?.collectedDelta).toBe(0);
+      const patch = models.order.updateMany.mock.calls[0]![0].data as Record<string, unknown>;
+      expect(patch["collectedAmount"]).toBeUndefined();
+    });
+
+    it("shows the order's vendor groups as completed", async () => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "delivered";
+      await repo.transition(actor, "o1", { toStatus: "completed", applyStock: false });
+      const call = models.orderVendorGroup.updateMany.mock.calls[0]![0];
+      expect(call.where).toEqual({ orderId: "o1", companyId: COMPANY });
+      expect(call.data).toMatchObject({ status: "completed" });
+    });
+
+    it("leaves the money alone on any other transition", async () => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "shipped";
+      lock.collectedAmount = 0n;
+      const change = await repo.transition(actor, "o1", {
+        toStatus: "delivered",
+        applyStock: false,
+      });
+      expect(change?.collectedDelta).toBe(0);
+      expect(models.orderVendorGroup.updateMany).not.toHaveBeenCalled();
     });
   });
 

@@ -58,6 +58,7 @@ export function VendorDashboardPage(): ReactNode {
       processing: 0,
       ready: 0,
       delivered: 0,
+      completed: 0,
     };
     if (state.kind !== "ready") return base;
     base.total = state.groups.length;

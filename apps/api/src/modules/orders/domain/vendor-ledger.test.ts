@@ -20,8 +20,12 @@ function line(extra: Partial<AccruableLine> = {}): AccruableLine {
 }
 
 describe("vendorLedgerEffectOf", () => {
-  it("accrues when the order itself enters delivered", () => {
-    expect(vendorLedgerEffectOf("shipped", "delivered")).toBe("accrue");
+  it("accrues when the order itself enters completed", () => {
+    expect(vendorLedgerEffectOf("delivered", "completed")).toBe("accrue");
+  });
+
+  it("owes nothing yet when the order is only delivered", () => {
+    expect(vendorLedgerEffectOf("shipped", "delivered")).toBe("none");
   });
 
   it("reverses a return that happens after delivery", () => {
@@ -34,7 +38,6 @@ describe("vendorLedgerEffectOf", () => {
   });
 
   it("leaves every other transition alone", () => {
-    expect(vendorLedgerEffectOf("delivered", "completed")).toBe("none");
     expect(vendorLedgerEffectOf("delivered", "exchanged")).toBe("none");
     expect(vendorLedgerEffectOf("new", "processing")).toBe("none");
   });

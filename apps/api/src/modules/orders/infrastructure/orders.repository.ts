@@ -552,9 +552,16 @@ export class OrdersRepository implements OrdersRepositoryPort {
     return this.tenantTx(actor.companyId, async (tx) => {
       // Lock the order row for the transition so concurrent transitions serialize.
       const locked = await tx.$queryRaw<
-        { id: string; status: string; customer_id: string; warehouse_id: string | null }[]
+        {
+          id: string;
+          status: string;
+          customer_id: string;
+          warehouse_id: string | null;
+          total: bigint;
+          collected_amount: bigint;
+        }[]
       >`
-        SELECT id, status, customer_id, warehouse_id
+        SELECT id, status, customer_id, warehouse_id, total, collected_amount
           FROM public.orders
          WHERE id = ${id}::uuid AND company_id = ${actor.companyId}::uuid
          FOR UPDATE`;
@@ -571,9 +578,9 @@ export class OrdersRepository implements OrdersRepositoryPort {
         await this.applyStockEffect(tx, actor, id, from, to, row.warehouse_id);
       }
 
-      // Vendor payouts: the order entering `delivered` owes each vendor for
+      // Vendor payouts: the order entering `completed` owes each vendor for
       // their lines; a return after delivery mirrors that. Same transaction as
-      // the status write, so a delivered order can never exist without its
+      // the status write, so a completed order can never exist without its
       // accruals (or a returned one keep a debt it no longer owes). Not gated
       // by `applyStock`: what is owed does not depend on stock tracking.
       const ledgerEffect = vendorLedgerEffectOf(from, to);
@@ -596,8 +603,26 @@ export class OrdersRepository implements OrdersRepositoryPort {
         await this.materializeVendorGroups(tx, actor, id);
       }
 
+      // A completed order counts as fully paid (2026-12-10): whatever was
+      // still outstanding is recorded as collected, and the vendors see their
+      // groups completed. A later return keeps the money collected; refunds
+      // are recorded separately.
+      const total = Number(row.total);
+      const collectedDelta =
+        to === "completed" ? Math.max(0, total - Number(row.collected_amount)) : 0;
+      if (to === "completed") {
+        await tx.orderVendorGroup.updateMany({
+          where: { orderId: id, companyId: actor.companyId },
+          data: { status: "completed", updatedBy: actor.actorId, updatedAt: new Date() },
+        });
+      }
+
       const patch: Record<string, unknown> = { status: to, statusChangedAt: new Date() };
       if (data.reasonId !== undefined && data.reasonId !== null) patch["reasonId"] = data.reasonId;
+      if (collectedDelta > 0) {
+        patch["collectedAmount"] = BigInt(total);
+        patch["paymentStatus"] = derivePaymentStatus(total, total);
+      }
       await tx.order.updateMany({
         where: { id, companyId: actor.companyId },
         data: stampForUpdate(actor, patch) as Prisma.OrderUncheckedUpdateManyInput,
@@ -608,9 +633,17 @@ export class OrdersRepository implements OrdersRepositoryPort {
         toValue: to,
         ...(data.note !== undefined && data.note !== null ? { note: data.note } : {}),
       });
+      if (collectedDelta > 0) {
+        await this.addActivity(tx, actor, id, {
+          kind: "payment",
+          fromValue: String(row.collected_amount),
+          toValue: String(total),
+          note: "اكتمل الدفع تلقائيًا عند إكمال الطلب",
+        });
+      }
       await this.recomputeCustomerKpis(tx, actor.companyId, row.customer_id);
       const full = await tx.order.findFirstOrThrow({ where: { id }, select: ORDER_DETAIL_SELECT });
-      return { order: this.toDetailView(full), fromStatus: from, toStatus: to, collectedDelta: 0 };
+      return { order: this.toDetailView(full), fromStatus: from, toStatus: to, collectedDelta };
     });
   }
 

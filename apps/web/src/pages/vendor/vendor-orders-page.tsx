@@ -91,6 +91,7 @@ export function VendorOrdersPage(): ReactNode {
       processing: 0,
       ready: 0,
       delivered: 0,
+      completed: 0,
     };
     if (state.kind !== "ready") return base;
     for (const group of state.groups) base[group.status] += 1;

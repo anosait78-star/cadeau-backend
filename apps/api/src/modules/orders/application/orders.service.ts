@@ -289,24 +289,11 @@ export class OrdersService {
       changes: { fields: Object.keys(data).sort() },
     });
 
-    const collectedDelta = order.collectedAmount - before.collectedAmount;
-    if (collectedDelta > 0) {
-      await this.audit.record({
-        companyId,
-        actorId: principal.userId,
-        action: "order.payment_collected",
-        entityType: "order",
-        entityId: order.id,
-        changes: { amountMinor: collectedDelta },
-      });
-      await this.events.publish({
-        type: "payment.collected",
-        companyId,
-        actorId: eventActorId(principal),
-        occurredAt: this.clock.now(),
-        payload: { orderId: order.id, amountMinor: collectedDelta },
-      });
-    }
+    await this.recordPaymentCollected(
+      principal,
+      order.id,
+      order.collectedAmount - before.collectedAmount,
+    );
     return order;
   }
 
@@ -770,6 +757,33 @@ export class OrdersService {
         fromStatus: change.fromStatus,
         toStatus: change.toStatus,
       },
+    });
+    // Completing an order collects whatever was still outstanding.
+    await this.recordPaymentCollected(principal, change.order.id, change.collectedDelta);
+  }
+
+  /** Audit row + `payment.collected` event when an order's collected money went up. */
+  private async recordPaymentCollected(
+    principal: RequestPrincipal,
+    orderId: string,
+    amountMinor: number,
+  ): Promise<void> {
+    if (amountMinor <= 0) return;
+    const companyId = principal.companyId as string;
+    await this.audit.record({
+      companyId,
+      actorId: principal.userId,
+      action: "order.payment_collected",
+      entityType: "order",
+      entityId: orderId,
+      changes: { amountMinor },
+    });
+    await this.events.publish({
+      type: "payment.collected",
+      companyId,
+      actorId: eventActorId(principal),
+      occurredAt: this.clock.now(),
+      payload: { orderId, amountMinor },
     });
   }
 
