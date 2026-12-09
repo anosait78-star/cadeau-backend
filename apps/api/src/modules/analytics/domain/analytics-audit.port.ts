@@ -4,7 +4,11 @@ export interface AnalyticsAuditRecord {
   readonly actorId: string;
   readonly action: "analytics.exported";
   readonly entityType: "analytics_export";
-  /** The exported axis, used as the audited row's identifier (no dedicated table). */
+  /**
+   * The exporting company: `audit_log.entity_id` is a uuid column, so the
+   * axis name (not a uuid) goes in `changes` instead — as the customers
+   * export does. Writing the axis here made every export fail with a 500.
+   */
   readonly entityId: string;
   /** A secret-free snapshot of what was exported (axis, window, row count). */
   readonly changes?: unknown;

@@ -211,7 +211,9 @@ describe("AnalyticsService", () => {
       actorId: USER,
       action: "analytics.exported",
       entityType: "analytics_export",
-      entityId: "business",
+      // audit_log.entity_id is a uuid column: the axis name lives in changes.
+      entityId: COMPANY,
+      changes: expect.objectContaining({ axis: "business" }),
     });
   });
 

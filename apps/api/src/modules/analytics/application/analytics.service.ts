@@ -241,7 +241,7 @@ export class AnalyticsService {
       actorId: principal.userId,
       action: "analytics.exported",
       entityType: "analytics_export",
-      entityId: query.axis,
+      entityId: companyId,
       changes: { axis: query.axis, from: rawQuery.from, to: rawQuery.to, rowCount },
     });
 
