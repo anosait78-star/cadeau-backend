@@ -134,9 +134,58 @@ export class StorefrontIngestionService {
   ): Promise<IngestResult> {
     const normalized = this.adapters.resolve(connection.platform).parseProduct(raw);
     this.assertProductShape(normalized);
-    return this.ingest(connection, "product", normalized.externalId, raw, () =>
-      this.processProduct(connection, normalized),
+    return this.ingest(
+      connection,
+      "product",
+      normalized.externalId,
+      raw,
+      () => this.processProduct(connection, normalized),
+      (productId: string) => this.syncProductUpdate(connection, productId, normalized),
     );
+  }
+
+  /**
+   * A product we already synced, sent again — the storefront's
+   * `product.updated`. Before 2026-12-09 this was discarded as a duplicate,
+   * so nothing a vendor changed after first publishing ever reached the CRM
+   * (a duplicated product stayed "… (نسخة)" here after it was renamed).
+   *
+   * The catalog fields (name, description, image, price, active) follow the
+   * storefront. Stock does not: a WooCommerce order fires `product.updated`
+   * with the storefront's own decremented count, and the CRM has already
+   * deducted that order itself, so re-applying it here would count it twice.
+   * The variant must be found by the sku *and* belong to the product this
+   * storefront product was first synced as; anything else (the vendor changed
+   * the sku, or it now points at another product) is recorded and left for a
+   * person rather than guessed at.
+   */
+  private async syncProductUpdate(
+    connection: ResolvedStorefrontConnection,
+    productId: string,
+    normalized: NormalizedProduct,
+  ): Promise<void> {
+    const principal = this.systemPrincipal(connection);
+    const variant = await this.products.findVariantBySku(principal, normalized.sku);
+    if (variant === null || variant.productId !== productId) {
+      await this.audit.record({
+        companyId: connection.companyId,
+        actorId: null,
+        action: "storefront_product.resync_skipped",
+        entityType: "product",
+        entityId: productId,
+        changes: { sku: normalized.sku, externalProductId: normalized.externalId },
+      });
+      return;
+    }
+    const syncedName = await this.updateProductWithUniqueName(principal, productId, normalized);
+    await this.products.updateVariant(principal, productId, variant.id, {
+      name: syncedName,
+      sku: normalized.sku,
+      ...(normalized.barcode === undefined ? {} : { barcode: normalized.barcode }),
+      sellingPriceMinor: normalized.priceMinor,
+      ...(normalized.active === undefined ? {} : { active: normalized.active }),
+    });
+    await this.registerKnownVendorWarehouse(principal, connection, variant.id, normalized);
   }
 
   /**
@@ -209,17 +258,17 @@ export class StorefrontIngestionService {
   }
 
   /**
-   * A vendor we already know, sent again under a different name.
+   * A vendor we already know, sent again.
    *
-   * The storefront is the authority on a vendor's name right up until someone
-   * here decides otherwise — and they have had to: when the warehouse no
-   * longer carries the name we were last sent, a person fixed it, and their
-   * correction outranks whatever arrives afterwards. That disagreement is
-   * recorded rather than resolved silently in either direction.
+   * The storefront is the authority on a vendor's name (decided 2026-12-09:
+   * a vendor renaming their store must rename the warehouse). What it may not
+   * do is undo a correction by merely repeating itself: a send carrying the
+   * same name we were last sent changes nothing, so a name staff fixed stays
+   * fixed until the vendor actually renames the store again.
    *
-   * A mapping from before `lastVendorName` existed carries null, so its first
-   * re-send renames nothing: an untouched name cannot be told from a corrected
-   * one, and guessing would risk undoing the correction.
+   * A mapping from before `lastVendorName` existed carries null; its first
+   * send is taken as the vendor's current name, since nothing older recorded
+   * one (vendor 1661 renamed its store and the CRM kept the old name).
    */
   private async resyncVendorName(
     connection: ResolvedStorefrontConnection,
@@ -227,19 +276,10 @@ export class StorefrontIngestionService {
     data: IngestVendorInput,
     existing: VendorMappingNameState,
   ): Promise<void> {
-    if (existing.lastVendorName === null || data.vendorName === existing.lastVendorName) return;
+    if (data.vendorName === existing.lastVendorName) return;
 
     const current = await this.inventory.getWarehouse(principal, existing.warehouseId);
-    if (existing.lastVendorName !== current.name) {
-      await this.audit.record({
-        companyId: connection.companyId,
-        actorId: null,
-        action: "storefront_vendor.rename_skipped",
-        entityType: "warehouse",
-        entityId: existing.warehouseId,
-        changes: { kept: current.name, offered: data.vendorName },
-      });
-    } else {
+    if (current.name !== data.vendorName) {
       try {
         await this.inventory.updateWarehouse(principal, existing.warehouseId, {
           name: data.vendorName,
@@ -328,11 +368,12 @@ export class StorefrontIngestionService {
       // `order.updated` delivery for an already-processed order re-syncs a
       // deliberately narrow set of mutable fields (payment/gift-wrap/address)
       // instead of being discarded — `syncUpdate` is only ever provided for
-      // that exact case (see `ingestOrder`), never for a plain re-delivery or
-      // for products.
+      // that exact case (see `ingestOrder`), never for a plain order
+      // re-delivery. Products always re-sync their catalog fields
+      // (`syncProductUpdate`, 2026-12-09).
       if (event.status === "processed" && event.internalEntityId !== null) {
         if (syncUpdate !== undefined) {
-          await this.trySyncUpdate(connection, event.internalEntityId, syncUpdate);
+          await this.trySyncUpdate(connection, eventType, event.internalEntityId, syncUpdate);
         }
         return { entityId: event.internalEntityId, status: "duplicate" };
       }
@@ -359,6 +400,7 @@ export class StorefrontIngestionService {
    */
   private async trySyncUpdate(
     connection: ResolvedStorefrontConnection,
+    eventType: "order" | "product",
     internalEntityId: string,
     syncUpdate: (internalEntityId: string) => Promise<void>,
   ): Promise<void> {
@@ -368,8 +410,8 @@ export class StorefrontIngestionService {
       await this.audit.record({
         companyId: connection.companyId,
         actorId: null,
-        action: "storefront_order.resync_failed",
-        entityType: "order",
+        action: `storefront_${eventType}.resync_failed`,
+        entityType: eventType,
         entityId: internalEntityId,
         changes: { reason: this.errorMessage(error) },
       });

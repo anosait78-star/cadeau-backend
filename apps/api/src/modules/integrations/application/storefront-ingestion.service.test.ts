@@ -765,6 +765,81 @@ describe("StorefrontIngestionService.ingestProduct", () => {
     );
   });
 
+  describe("a product.updated for a product already synced (2026-12-09)", () => {
+    beforeEach(() => {
+      h.inbox.enqueue.mockResolvedValue({
+        event: { id: "evt-1", status: "processed", internalEntityId: "product-1" },
+        enqueued: false,
+      });
+    });
+
+    it("applies the storefront's new name, price and description instead of discarding it", async () => {
+      // A vendor duplicated a product ("… (نسخة)") and renamed it afterwards;
+      // the CRM kept the copy's name because the update was a "duplicate".
+      h.products.findVariantBySku.mockResolvedValue({
+        id: "variant-1",
+        productId: "product-1",
+        isPlaceholder: false,
+      });
+
+      const result = await h.service.ingestProduct(CONNECTION, {
+        ...PRODUCT_PAYLOAD,
+        name: "Renamed Mug",
+        priceMinor: 20000,
+        description: "new",
+      });
+
+      expect(result).toEqual({ entityId: "product-1", status: "duplicate" });
+      expect(h.products.update).toHaveBeenCalledWith(expect.anything(), "product-1", {
+        name: "Renamed Mug",
+        description: "new",
+      });
+      expect(h.products.updateVariant).toHaveBeenCalledWith(
+        expect.anything(),
+        "product-1",
+        "variant-1",
+        expect.objectContaining({ name: "Renamed Mug", sellingPriceMinor: 20000 }),
+      );
+    });
+
+    it("leaves stock alone — the CRM already deducted the order behind the storefront's count", async () => {
+      h.products.findVariantBySku.mockResolvedValue({
+        id: "variant-1",
+        productId: "product-1",
+        isPlaceholder: false,
+      });
+
+      await h.service.ingestProduct(CONNECTION, { ...PRODUCT_PAYLOAD, stockQuantity: 3 });
+
+      expect(h.inventory.adjust).not.toHaveBeenCalled();
+    });
+
+    it("records and skips when the sku no longer belongs to the product first synced", async () => {
+      h.products.findVariantBySku.mockResolvedValue(null);
+
+      const result = await h.service.ingestProduct(CONNECTION, PRODUCT_PAYLOAD);
+
+      expect(result.status).toBe("duplicate");
+      expect(h.products.update).not.toHaveBeenCalled();
+      expect(h.products.create).not.toHaveBeenCalled();
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "storefront_product.resync_skipped" }),
+      );
+    });
+
+    it("never fails the delivery when the re-sync throws", async () => {
+      h.products.findVariantBySku.mockRejectedValue(new Error("db down"));
+
+      const result = await h.service.ingestProduct(CONNECTION, PRODUCT_PAYLOAD);
+
+      expect(result.status).toBe("duplicate");
+      expect(h.inbox.markFailed).not.toHaveBeenCalled();
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "storefront_product.resync_failed" }),
+      );
+    });
+  });
+
   it("retries product creation with the external id appended when the name collides with an existing product", async () => {
     h.inbox.enqueue.mockResolvedValue({
       event: { id: "evt-1", status: "pending", internalEntityId: null },
@@ -1261,46 +1336,84 @@ describe("StorefrontIngestionService.ingestVendor", () => {
     );
   });
 
-  it("leaves a name a person corrected alone, and records that it did", async () => {
-    // Staff renamed "shouaagancy@gmail.com" to the real store. A later send
-    // must not undo that, however confident the storefront sounds.
+  it("follows a vendor who renames their store, even over a name a person had set", async () => {
+    // Decided 2026-12-09: the storefront is the authority on a vendor's name.
     h.vendorWarehouses.findNameState.mockResolvedValue({
       warehouseId: "wh-1",
       lastVendorName: "shouaagancy@gmail.com",
     });
     h.inventory.getWarehouse.mockResolvedValue({ id: "wh-1", name: "Top Max" });
+    h.inventory.updateWarehouse.mockResolvedValue({ id: "wh-1", name: "donna" });
 
     await h.service.ingestVendor(CONNECTION, {
       externalVendorId: "vendor-A",
       vendorName: "donna",
     });
 
-    expect(h.inventory.updateWarehouse).not.toHaveBeenCalled();
+    expect(h.inventory.updateWarehouse).toHaveBeenCalledWith(expect.anything(), "wh-1", {
+      name: "donna",
+    });
     expect(h.audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: "storefront_vendor.rename_skipped",
-        changes: { kept: "Top Max", offered: "donna" },
+        action: "storefront_vendor.renamed",
+        changes: { from: "Top Max", to: "donna" },
       }),
     );
-    // Still remembered, so the next send compares against what we last heard.
     expect(h.vendorWarehouses.setLastVendorName).toHaveBeenCalled();
   });
 
-  it("renames nothing for a mapping made before the last-sent name was recorded", async () => {
-    // Null means we never knew what we were told, so an untouched name cannot
-    // be told from a corrected one — and the corrections are what matter.
+  it("does not undo a person's correction when the storefront merely repeats the last name", async () => {
     h.vendorWarehouses.findNameState.mockResolvedValue({
-      warehouseId: "wh-old",
-      lastVendorName: null,
+      warehouseId: "wh-1",
+      lastVendorName: "shouaagancy@gmail.com",
     });
 
     await h.service.ingestVendor(CONNECTION, {
       externalVendorId: "vendor-A",
-      vendorName: "Anything At All",
+      vendorName: "shouaagancy@gmail.com",
     });
 
     expect(h.inventory.getWarehouse).not.toHaveBeenCalled();
     expect(h.inventory.updateWarehouse).not.toHaveBeenCalled();
+  });
+
+  it("renames a mapping made before the last-sent name was recorded", async () => {
+    // Vendor 1661 renamed "musk holder" to "Hamel El Musk"; its mapping
+    // predates lastVendorName, and the CRM kept the old name (2026-12-09).
+    h.vendorWarehouses.findNameState.mockResolvedValue({
+      warehouseId: "wh-old",
+      lastVendorName: null,
+    });
+    h.inventory.getWarehouse.mockResolvedValue({ id: "wh-old", name: "musk holder" });
+    h.inventory.updateWarehouse.mockResolvedValue({ id: "wh-old", name: "Hamel El Musk" });
+
+    await h.service.ingestVendor(CONNECTION, {
+      externalVendorId: "vendor-A",
+      vendorName: "Hamel El Musk",
+    });
+
+    expect(h.inventory.updateWarehouse).toHaveBeenCalledWith(expect.anything(), "wh-old", {
+      name: "Hamel El Musk",
+    });
+    expect(h.vendorWarehouses.setLastVendorName).toHaveBeenCalledWith(
+      expect.anything(),
+      "conn-1",
+      "vendor-A",
+      "Hamel El Musk",
+    );
+  });
+
+  it("only records the name when the warehouse already carries it", async () => {
+    h.vendorWarehouses.findNameState.mockResolvedValue({
+      warehouseId: "wh-old",
+      lastVendorName: null,
+    });
+    h.inventory.getWarehouse.mockResolvedValue({ id: "wh-old", name: "Same" });
+
+    await h.service.ingestVendor(CONNECTION, { externalVendorId: "vendor-A", vendorName: "Same" });
+
+    expect(h.inventory.updateWarehouse).not.toHaveBeenCalled();
+    expect(h.vendorWarehouses.setLastVendorName).toHaveBeenCalled();
   });
 
   it("keeps the vendor's sync successful when the new name is already taken", async () => {

@@ -19,11 +19,15 @@ export interface StorefrontAuditRecord {
     | "storefront_vendor_warehouse_mapping.deleted"
     /** Exactly what the storefront sent for a vendor, kept as evidence (2026-10-19). */
     | "storefront_vendor.received"
-    /** A re-send carried a new name and the warehouse had not been renamed by hand. */
+    /** The storefront sent a vendor name different from the last one it sent. */
     | "storefront_vendor.renamed"
-    /** A re-send carried a new name but a person had renamed the warehouse; theirs stands. */
+    /** Historical (before 2026-12-09): a person's rename outranked a re-send. No longer written. */
     | "storefront_vendor.rename_skipped"
     | "storefront_order.resync_failed"
+    /** A `product.updated` re-sync threw; the product keeps its earlier fields (2026-12-09). */
+    | "storefront_product.resync_failed"
+    /** A `product.updated` sku no longer matches the product first synced (2026-12-09). */
+    | "storefront_product.resync_skipped"
     | "storefront_order.vendor_fallback_warehouse"
     /** The CRM refused a storefront-reported cancellation (2026-09-12). */
     | "storefront_order.cancel_skipped"
