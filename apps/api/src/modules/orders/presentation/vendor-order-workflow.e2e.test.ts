@@ -423,5 +423,144 @@ describe("Vendor Order workflow (e2e) — Phases 1–6, 8", () => {
       .set("Authorization", auth(ownerToken));
     expect(ownerAsVendor.status).toBe(200);
     expect(ownerAsVendor.body.data).toEqual([]);
+
+    // ---- 11. A product moves from Vendor A to Vendor B (2026-12-23) -------
+    const itemA = itemIdByVariant.get(variantA) as string;
+    const itemC = itemIdByVariant.get(variantC) as string;
+    const transfer = (token: string, itemId: string, body: object): request.Test =>
+      request(server())
+        .post(`/v1/orders/${orderId}/items/${itemId}/transfer`)
+        .set("Authorization", auth(token))
+        .send(body);
+
+    expect((await transfer(vendorAToken, itemA, { toWarehouseId: w2 })).status).toBe(403);
+    // Vendor B is never owed a guessed price.
+    expect((await transfer(ownerToken, itemA, { toWarehouseId: w2 })).status).toBe(422);
+
+    const options = await request(server())
+      .get(`/v1/orders/${orderId}/items/${itemA}/transfer-options`)
+      .set("Authorization", auth(ownerToken));
+    expect(options.status).toBe(200);
+    expect(options.body.targets).toContainEqual({
+      warehouseId: w2,
+      name: "Store B",
+      isVendor: true,
+      hasAccount: true,
+    });
+
+    const moved = await transfer(ownerToken, itemA, {
+      toWarehouseId: w2,
+      unitCostMinor: 700,
+      reason: "out of stock",
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body.data).toContainEqual({
+      orderItemId: itemA,
+      imageUrl: productImageUrl,
+      warehouseId: w2,
+      warehouseName: "Store B",
+      isVendor: true,
+      vendorStatus: "new",
+    });
+
+    // The held stock followed it, to a warehouse that never stocked it.
+    const stock = await getPrismaClient().$transaction(async (tx) => {
+      await setTenantContext(tx, companyId);
+      return {
+        held: await tx.stockReservation.findMany({
+          where: { orderId, variantId: variantA, status: "active" },
+          select: { warehouseId: true },
+        }),
+        levels: await tx.inventoryStock.findMany({
+          where: { variantId: variantA },
+          select: { warehouseId: true, committed: true },
+        }),
+      };
+    });
+    expect(stock.held).toEqual([{ warehouseId: w2 }]);
+    expect(stock.levels).toHaveLength(2);
+    expect(stock.levels).toContainEqual({ warehouseId: w1, committed: 0n });
+    expect(stock.levels).toContainEqual({ warehouseId: w2, committed: 1n });
+
+    // Vendor A no longer sees the order; Vendor B sees it at their own price.
+    const listFor = async (token: string): Promise<{ items: object[] }[]> =>
+      (await request(server()).get("/v1/vendor/order-groups").set("Authorization", auth(token)))
+        .body.data;
+    expect(await listFor(vendorAToken)).toEqual([]);
+    expect((await listFor(vendorBToken))[0]?.items).toContainEqual(
+      expect.objectContaining({ variantId: variantA, price: 700, needsPricing: false }),
+    );
+
+    const typesFor = async (token: string): Promise<string[]> =>
+      (
+        await request(server()).get("/v1/notifications").set("Authorization", auth(token))
+      ).body.data.map((n: { type: string }) => n.type);
+    expect(await typesFor(vendorAToken)).toContain("order_vendor_group.unassigned");
+    expect(
+      (await typesFor(vendorBToken)).filter((n) => n === "order_vendor_group.assigned"),
+    ).toHaveLength(2);
+
+    // ---- 12. Shipping locks it; completing owes Vendor B the new price ----
+    for (const toStatus of ["ready", "shipped"]) {
+      const res = await request(server())
+        .post(`/v1/orders/${orderId}/status`)
+        .set("Authorization", auth(ownerToken))
+        .send({ toStatus });
+      expect(res.status).toBe(200);
+    }
+    const locked = await transfer(ownerToken, itemC, { toWarehouseId: w2, unitCostMinor: 1 });
+    expect(locked.status).toBe(422);
+
+    // Both reports cost the moved line at its own price before any ledger row
+    // exists, and see a manual order's vendor (kept on the order, not the line).
+    const manual = await request(server())
+      .post("/v1/orders")
+      .set("Authorization", auth(ownerToken))
+      .send({
+        customerId: customer.body.id,
+        warehouseId: w1,
+        items: [{ variantId: variantC, quantity: 1, price: 3000 }],
+      });
+    expect(manual.status).toBe(201);
+    for (const toStatus of ["processing", "ready"]) {
+      const res = await request(server())
+        .post(`/v1/orders/${manual.body.id}/status`)
+        .set("Authorization", auth(ownerToken))
+        .send({ toStatus });
+      expect(res.status).toBe(200);
+    }
+    const from = new Date(Date.now() - 86_400_000).toISOString();
+    const to = new Date(Date.now() + 86_400_000).toISOString();
+    const pnl = await request(server())
+      .get("/v1/finance/reports/pnl")
+      .query({ dateFrom: from, dateTo: to })
+      .set("Authorization", auth(ownerToken));
+    const profitability = await request(server())
+      .get("/v1/analytics/profitability")
+      .query({ from, to })
+      .set("Authorization", auth(ownerToken));
+    expect([pnl.status, profitability.status]).toEqual([200, 200]);
+    for (const report of [pnl, profitability]) {
+      const text = JSON.stringify(report.body);
+      expect(text).toContain('"vendorDuesMinor":700');
+      // Vendor B's own line, and the manual order's: neither product is priced.
+      expect(text).toContain('"unpricedVendorLines":2');
+    }
+
+    for (const toStatus of ["delivered", "completed"]) {
+      const res = await request(server())
+        .post(`/v1/orders/${orderId}/status`)
+        .set("Authorization", auth(ownerToken))
+        .send({ toStatus });
+      expect(res.status).toBe(200);
+    }
+    const ledger = await getPrismaClient().$transaction(async (tx) => {
+      await setTenantContext(tx, companyId);
+      return tx.vendorLedgerEntry.findMany({
+        where: { orderItemId: itemA },
+        select: { warehouseId: true, amountMinor: true, needsPricing: true },
+      });
+    });
+    expect(ledger).toEqual([{ warehouseId: w2, amountMinor: 700n, needsPricing: false }]);
   });
 });

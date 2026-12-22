@@ -9,6 +9,12 @@ import type {
   StatusChangeResult,
 } from "./order.entity";
 import type { ParsedOrderListQuery } from "./list-query";
+import type {
+  OrderItemVendorsView,
+  TransferItemInput,
+  TransferItemResult,
+  TransferOptionsView,
+} from "./vendor-transfer";
 import type { FollowUpState, OrderStatus, PaymentStatus, SalesChannel } from "./order-status";
 
 /** The tenant + acting member for a write. */
@@ -230,6 +236,29 @@ export interface OrdersRepositoryPort {
    * service's `assertVisible`); this method itself does not 404.
    */
   listVendorGroups(actor: WriteActor, orderId: string): Promise<OrderVendorGroupView[]>;
+
+  /** Who fulfils each line, and whether lines may still move. `null` = no such order. */
+  listItemVendors(companyId: string, orderId: string): Promise<OrderItemVendorsView | null>;
+
+  /** Where one line can be moved to. `null` = no such line on that order. */
+  transferOptions(
+    companyId: string,
+    orderId: string,
+    orderItemId: string,
+  ): Promise<TransferOptionsView | null>;
+
+  /**
+   * Move one line to another warehouse, all in one transaction under the
+   * order's row lock: its stock reservation, its vendor price, both vendor
+   * groups and the activity row. The target needs no stock. `null` = no such
+   * line on that order.
+   */
+  transferItem(
+    actor: WriteActor,
+    orderId: string,
+    orderItemId: string,
+    input: TransferItemInput,
+  ): Promise<TransferItemResult | null>;
 
   // ---- Vendor Accounts, Phase 3 — vendor self-service surface --------------
 

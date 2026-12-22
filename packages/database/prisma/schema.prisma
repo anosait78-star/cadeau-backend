@@ -1229,6 +1229,9 @@ model OrderItem {
   quantity     BigInt
   price        BigInt   @default(0)
   costSnapshot BigInt   @default(0) @map("cost_snapshot")
+  /// What this line's vendor is paid per unit, set when the line is moved to
+  /// another vendor (2026-12-23). NULL = the variant's own wholesale price.
+  vendorUnitCostMinor BigInt? @map("vendor_unit_cost_minor")
   createdBy    String?  @map("created_by") @db.Uuid
   updatedBy    String?  @map("updated_by") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

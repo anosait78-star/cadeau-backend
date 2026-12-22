@@ -26,6 +26,7 @@ import type {
   OrderVendorGroupView,
   OrderView,
 } from "../../domain/order.entity";
+import type { OrderItemVendorsView, TransferOptionsView } from "../../domain/vendor-transfer";
 import {
   FOLLOW_UP_STATES,
   ORDER_STATUSES,
@@ -266,6 +267,30 @@ export class UpdateVendorGroupStatusDto {
   @ApiProperty({ enum: VENDOR_GROUP_STATUSES })
   @IsIn(VENDOR_GROUP_STATUSES)
   toStatus!: VendorGroupStatus;
+}
+
+/** Move one order line to another vendor (2026-12-23). */
+export class TransferOrderItemDto {
+  @ApiProperty({ format: "uuid", description: "The vendor's warehouse, or the company's own." })
+  @IsUUID()
+  toWarehouseId!: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 9000,
+    description:
+      "What the new vendor is paid per unit, minor units, for this line only. Required when moving to a vendor; ignored for the company's own warehouse.",
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  unitCostMinor?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string | null;
 }
 
 /** Assign payload. `assigneeId: null` unassigns. */
@@ -675,6 +700,64 @@ export class OrderActivityListDto {
       nextCursor: page.page.nextCursor,
       hasMore: page.page.hasMore,
     };
+    return dto;
+  }
+}
+
+/** Who fulfils one line of an order. */
+export class OrderItemVendorDto {
+  @ApiProperty({ format: "uuid" })
+  orderItemId!: string;
+  @ApiProperty({ nullable: true })
+  imageUrl!: string | null;
+  @ApiProperty({ format: "uuid", nullable: true })
+  warehouseId!: string | null;
+  @ApiProperty({ nullable: true })
+  warehouseName!: string | null;
+  @ApiProperty({ description: "False for the company's own warehouse." })
+  isVendor!: boolean;
+  @ApiProperty({ nullable: true, enum: VENDOR_GROUP_STATUSES })
+  vendorStatus!: string | null;
+}
+
+/** Who fulfils each line, and whether lines may still change vendor. */
+export class OrderItemVendorsDto {
+  @ApiProperty({ description: "True until the order ships." })
+  transferable!: boolean;
+  @ApiProperty({ type: [OrderItemVendorDto] })
+  data!: OrderItemVendorDto[];
+
+  static from(view: OrderItemVendorsView): OrderItemVendorsDto {
+    const dto = new OrderItemVendorsDto();
+    dto.transferable = view.transferable;
+    dto.data = view.items.map((item) => Object.assign(new OrderItemVendorDto(), item));
+    return dto;
+  }
+}
+
+/** One warehouse a line can be moved to. */
+export class TransferTargetDto {
+  @ApiProperty({ format: "uuid" })
+  warehouseId!: string;
+  @ApiProperty()
+  name!: string;
+  @ApiProperty({ description: "False for the company's own warehouse." })
+  isVendor!: boolean;
+  @ApiProperty({ description: "False when no vendor account would get the notification." })
+  hasAccount!: boolean;
+}
+
+/** Where a line can go, and what its vendor is paid for it today. */
+export class TransferOptionsDto {
+  @ApiProperty({ nullable: true, example: 9000 })
+  currentUnitCostMinor!: number | null;
+  @ApiProperty({ type: [TransferTargetDto] })
+  targets!: TransferTargetDto[];
+
+  static from(view: TransferOptionsView): TransferOptionsDto {
+    const dto = new TransferOptionsDto();
+    dto.currentUnitCostMinor = view.currentUnitCostMinor;
+    dto.targets = view.targets.map((target) => Object.assign(new TransferTargetDto(), target));
     return dto;
   }
 }

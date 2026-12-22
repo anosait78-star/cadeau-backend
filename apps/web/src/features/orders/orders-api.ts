@@ -408,6 +408,60 @@ export function overrideVendorGroupStatus(
   });
 }
 
+/** Who fulfils one line of an order. */
+export interface OrderItemVendor {
+  readonly orderItemId: string;
+  readonly imageUrl: string | null;
+  readonly warehouseId: string | null;
+  readonly warehouseName: string | null;
+  /** False for the company's own warehouse. */
+  readonly isVendor: boolean;
+  readonly vendorStatus: string | null;
+}
+
+export interface OrderItemVendors {
+  /** True until the order ships. */
+  readonly transferable: boolean;
+  readonly data: readonly OrderItemVendor[];
+}
+
+export interface TransferOptions {
+  readonly currentUnitCostMinor: number | null;
+  readonly targets: readonly {
+    readonly warehouseId: string;
+    readonly name: string;
+    readonly isVendor: boolean;
+    /** False = the vendor has no account, so nobody is notified. */
+    readonly hasAccount: boolean;
+  }[];
+}
+
+/** `GET /v1/orders/{id}/item-vendors` — who fulfils each line. */
+export function listOrderItemVendors(id: string): Promise<OrderItemVendors> {
+  return apiFetch<OrderItemVendors>(`/orders/${id}/item-vendors`);
+}
+
+/** `GET …/items/{itemId}/transfer-options` — where a line can go. `orders.manage`. */
+export function getTransferOptions(orderId: string, itemId: string): Promise<TransferOptions> {
+  return apiFetch<TransferOptions>(`/orders/${orderId}/items/${itemId}/transfer-options`);
+}
+
+/** `POST …/items/{itemId}/transfer` — move a line to another vendor. `orders.manage`. */
+export function transferOrderItem(
+  orderId: string,
+  itemId: string,
+  body: {
+    readonly toWarehouseId: string;
+    readonly unitCostMinor: number | null;
+    readonly reason: string | null;
+  },
+): Promise<OrderItemVendors> {
+  return apiFetch<OrderItemVendors>(`/orders/${orderId}/items/${itemId}/transfer`, {
+    method: "POST",
+    body,
+  });
+}
+
 /** A parsed order line from smart-paste. */
 export interface ParsedItem {
   readonly name: string;

@@ -52,6 +52,7 @@ import { ShipmentSection } from "@/features/shipping/shipment-section";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/format-money";
+import { OrderItemsSection } from "./order-items-section";
 import { ORDER_STATUS_TONE } from "./orders-status-tones";
 
 const DASH = "—";
@@ -93,6 +94,12 @@ export function useOrderDetailData(orderId: string | null): {
   readonly loading: boolean;
   readonly error: boolean;
   readonly reload: () => void;
+  /**
+   * Re-read the activity log and vendor groups in place. Unlike `reload` it
+   * never enters the loading state, which would throw the reader back to the
+   * panel's first tab.
+   */
+  readonly refreshTracking: () => void;
   readonly setDetail: (detail: OrderDetail) => void;
   /** Replace one vendor group in place after a manager changed its status. */
   readonly patchVendorGroup: (group: OrderVendorGroup) => void;
@@ -130,6 +137,21 @@ export function useOrderDetailData(orderId: string | null): {
     }
   }, [orderId]);
 
+  const refreshTracking = useCallback(async (): Promise<void> => {
+    if (orderId === null) return;
+    try {
+      const [a, v] = await Promise.all([
+        listOrderActivity(orderId),
+        listOrderVendorGroups(orderId),
+      ]);
+      setActivity(a.data);
+      setVendorGroups(v.data);
+      setVendorAggregateStatus(v.aggregateStatus);
+    } catch {
+      /* what is on screen stays; reopening the order reads it again */
+    }
+  }, [orderId]);
+
   useEffect(() => {
     setDetail(null);
     setActivity([]);
@@ -146,6 +168,7 @@ export function useOrderDetailData(orderId: string | null): {
     loading,
     error,
     reload: () => void load(),
+    refreshTracking: () => void refreshTracking(),
     setDetail,
     patchVendorGroup: (updated: OrderVendorGroup) =>
       setVendorGroups((prev) => prev.map((g) => (g.id === updated.id ? updated : g))),
@@ -751,52 +774,6 @@ function AssigneeSection({
   );
 }
 
-function ItemsSection({
-  detail,
-  locale,
-  t,
-}: {
-  detail: OrderDetail;
-  locale: string;
-  t: (k: TranslationKey) => string;
-}): ReactNode {
-  return (
-    <ul className="flex flex-col divide-y divide-border/70 text-sm">
-      {detail.items.map((item) => (
-        <li key={item.id} className="flex items-center gap-3 py-3">
-          {/* An order line carries no image of its own (`OrderItem` is a
-              name/price snapshot), so the thumbnail slot is a neutral mark
-              rather than a broken or invented picture. */}
-          <span
-            aria-hidden
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-          >
-            <Package className="h-4 w-4" />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-medium leading-tight">
-                {item.nameSnapshot} × {item.quantity}
-              </span>
-              {item.isPlaceholder ? <NotInCrmBadge t={t} /> : null}
-            </span>
-            {/* The unit price only earns a line when it differs from the line
-                total — for a quantity of one it would just repeat it. */}
-            {item.quantity > 1 ? (
-              <span dir="ltr" className="text-xs tabular-nums text-muted-foreground">
-                {formatMoney(item.price, locale)}
-              </span>
-            ) : null}
-          </div>
-          <span dir="ltr" className="shrink-0 font-semibold tabular-nums">
-            {formatMoney(item.price * item.quantity, locale)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** Local widening of `t` for the vendor-tracking subtree, which needs `{{vars}}` interpolation. */
 type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
 
@@ -1229,12 +1206,42 @@ function PaymentsSection({
   );
 }
 
+/**
+ * A product changing vendor. Each name gets its own line: vendor names mix
+ * Arabic and Latin, and joined by an arrow they read in the wrong order. The
+ * note holds the product, both prices and the reason.
+ */
+function TransferActivity({
+  activity,
+  t,
+}: {
+  activity: OrderActivity;
+  t: (k: TranslationKey) => string;
+}): ReactNode {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 break-words">
+      <span className="font-medium text-foreground">{t("orders.transfer.activity")}</span>
+      <span>
+        {t("orders.transfer.activityFrom")} <bdi>{activity.fromValue ?? DASH}</bdi>
+      </span>
+      <span>
+        {t("orders.transfer.activityTo")} <bdi>{activity.toValue ?? DASH}</bdi>
+      </span>
+      {activity.note === null ? null : (
+        <span className="whitespace-pre-line text-xs text-muted-foreground">{activity.note}</span>
+      )}
+    </div>
+  );
+}
+
 function ActivitySection({
   activity,
   locale,
+  t,
 }: {
   activity: OrderActivity[];
   locale: string;
+  t: (k: TranslationKey) => string;
 }): ReactNode {
   if (activity.length === 0) return <p className="text-sm text-muted-foreground">{DASH}</p>;
   return (
@@ -1250,14 +1257,18 @@ function ActivitySection({
             ) : null}
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-between gap-3 pb-4">
-            <span className="min-w-0 truncate font-medium text-foreground">
-              {a.kind}
-              {a.fromValue !== null && a.toValue !== null
-                ? `: ${a.fromValue} → ${a.toValue}`
-                : a.toValue !== null
-                  ? `: ${a.toValue}`
-                  : ""}
-            </span>
+            {a.kind === "vendor_transferred" ? (
+              <TransferActivity activity={a} t={t} />
+            ) : (
+              <span className="min-w-0 truncate font-medium text-foreground">
+                {a.kind}
+                {a.fromValue !== null && a.toValue !== null
+                  ? `: ${a.fromValue} → ${a.toValue}`
+                  : a.toValue !== null
+                    ? `: ${a.toValue}`
+                    : ""}
+              </span>
+            )}
             <span dir="ltr" className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {formatDate(a.createdAt, locale)}
             </span>
@@ -1288,6 +1299,7 @@ export function buildOrderDetailSections({
   onNotify,
   onPatch,
   onVendorGroupUpdated,
+  onItemTransferred,
 }: {
   detail: OrderDetail;
   activity: OrderActivity[];
@@ -1304,6 +1316,8 @@ export function buildOrderDetailSections({
    * merely read the order never sees an action they cannot perform.
    */
   onVendorGroupUpdated?: ((group: OrderVendorGroup) => void) | undefined;
+  /** A line changed vendor, so the activity log and vendor tracking are stale. */
+  onItemTransferred?: (() => void) | undefined;
 }): DetailPanelSection[] {
   // Product images live on the vendor-group items (`OrderVendorGroupItem`),
   // not on the order line itself — so when an order is vendor-routed the
@@ -1324,7 +1338,16 @@ export function buildOrderDetailSections({
     {
       key: "items",
       label: t("orders.detail.tabs.items"),
-      content: <ItemsSection detail={detail} locale={locale} t={t} />,
+      content: (
+        <OrderItemsSection
+          detail={detail}
+          locale={locale}
+          t={t}
+          onNotify={onNotify}
+          onTransferred={onItemTransferred}
+          renderBadge={(item) => (item.isPlaceholder ? <NotInCrmBadge t={t} /> : null)}
+        />
+      ),
     },
     {
       key: "assignee",
@@ -1395,7 +1418,7 @@ export function buildOrderDetailSections({
     {
       key: "activities",
       label: t("orders.detail.tabs.activities"),
-      content: <ActivitySection activity={activity} locale={locale} />,
+      content: <ActivitySection activity={activity} locale={locale} t={t} />,
     },
     {
       key: "notes",

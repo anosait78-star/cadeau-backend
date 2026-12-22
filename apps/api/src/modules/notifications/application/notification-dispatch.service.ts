@@ -99,11 +99,38 @@ export class NotificationDispatchService implements OnModuleInit, OnModuleDestro
       this.events.subscribe("order.created", (event) => this.onOrderCreated(event)),
       this.events.subscribe("order.status_changed", (event) => this.onOrderStatusChanged(event)),
       this.events.subscribe("payment.collected", (event) => this.onPaymentCollected(event)),
+      this.events.subscribe("order_item.vendor_transferred", (event) =>
+        this.onItemTransferred(event),
+      ),
       this.events.subscribe("message.created", (event) => this.onMessageCreated(event)),
       this.events.subscribe("vendor_payout.requested", (event) => this.onPayoutRequested(event)),
       this.events.subscribe("vendor_payout.confirmed", (event) => this.onPayoutConfirmed(event)),
       this.events.subscribe("vendor_payout.cancelled", (event) => this.onPayoutCancelled(event)),
     ];
+  }
+
+  /**
+   * A line changed vendor: the new one has something to prepare, the old one
+   * must stop. Neither is told who the other is.
+   */
+  private async onItemTransferred(
+    event: DomainEvent<"order_item.vendor_transferred">,
+  ): Promise<void> {
+    const { orderId, orderNumber, fromWarehouseId, toWarehouseId, notifyVendors } = event.payload;
+    if (!notifyVendors) return;
+    await this.notifyVendor(event.companyId, toWarehouseId, event.actorId, {
+      type: "order_vendor_group.assigned",
+      title: "طلب جديد للتجهيز",
+      body: `لديك طلب جديد لتجهيزه: #${orderNumber}.`,
+      payload: { orderId, orderNumber, warehouseId: toWarehouseId },
+    });
+    if (fromWarehouseId === null) return;
+    await this.notifyVendor(event.companyId, fromWarehouseId, event.actorId, {
+      type: "order_vendor_group.unassigned",
+      title: "تم سحب منتج من طلب",
+      body: `تم سحب منتج منك في الطلب #${orderNumber}، راجع الطلب قبل التجهيز.`,
+      payload: { orderId, orderNumber, warehouseId: fromWarehouseId },
+    });
   }
 
   /** Vendor payouts: the company sent this vendor a payout to confirm. */

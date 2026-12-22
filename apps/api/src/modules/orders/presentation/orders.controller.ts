@@ -41,6 +41,7 @@ import {
   ImportResultDto,
   OrderActivityListDto,
   OrderDto,
+  OrderItemVendorsDto,
   OrderListDto,
   OrderMonthlyNumbersDto,
   OrderStatusCountsDto,
@@ -48,6 +49,8 @@ import {
   OrderVendorGroupListDto,
   ParseOrderDto,
   ParsedDraftDto,
+  TransferOptionsDto,
+  TransferOrderItemDto,
   TransitionOrderDto,
   UpdateOrderDto,
   UpdateVendorGroupStatusDto,
@@ -317,6 +320,56 @@ export class OrdersController {
   ): Promise<OrderVendorGroupDto> {
     return OrderVendorGroupDto.from(
       await this.service.overrideVendorGroupStatus(principal, orderId, groupId, body.toStatus),
+    );
+  }
+
+  @Get(":orderId/item-vendors")
+  @RequireCapability({ feature: ORDERS_FEATURE, permission: "orders.read" })
+  @ApiOperation({
+    summary: "Who fulfils each line of an order",
+    operationId: "listOrderItemVendors",
+  })
+  @ApiOkResponse({ type: OrderItemVendorsDto })
+  async itemVendors(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+  ): Promise<OrderItemVendorsDto> {
+    return OrderItemVendorsDto.from(await this.service.listItemVendors(principal, orderId));
+  }
+
+  @Get(":orderId/items/:itemId/transfer-options")
+  @RequireCapability({ feature: ORDERS_FEATURE, permission: "orders.manage" })
+  @ApiOperation({
+    summary: "Where an order line can be moved to",
+    operationId: "getOrderItemTransferOptions",
+  })
+  @ApiOkResponse({ type: TransferOptionsDto })
+  async transferOptions(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+    @Param("itemId", ParseUUIDPipe) itemId: string,
+  ): Promise<TransferOptionsDto> {
+    return TransferOptionsDto.from(await this.service.transferOptions(principal, orderId, itemId));
+  }
+
+  @Post(":orderId/items/:itemId/transfer")
+  @HttpCode(HttpStatus.OK)
+  @RequireCapability({ feature: ORDERS_FEATURE, permission: "orders.manage" })
+  @ApiOperation({
+    summary: "Move an order line to another vendor",
+    description:
+      "Until the order ships. The new vendor need not stock the product; the order's own prices and total never change.",
+    operationId: "transferOrderItem",
+  })
+  @ApiOkResponse({ type: OrderItemVendorsDto })
+  async transferItem(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+    @Param("itemId", ParseUUIDPipe) itemId: string,
+    @Body() body: TransferOrderItemDto,
+  ): Promise<OrderItemVendorsDto> {
+    return OrderItemVendorsDto.from(
+      await this.service.transferItem(principal, orderId, itemId, body),
     );
   }
 

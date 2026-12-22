@@ -9,6 +9,8 @@ import type { OrdersAuditPort } from "../domain/orders-audit.port";
 import type { OrdersRepositoryPort } from "../domain/orders-repository.port";
 import {
   DuplicateOrderError,
+  TransferNotAllowedError,
+  TransferPriceRequiredError,
   IllegalTransitionError,
   InvalidListCursorError,
   PaymentStatusMismatchError,
@@ -75,6 +77,15 @@ function order(extra: Partial<OrderView> = {}): OrderView {
   };
 }
 
+const MOVED = {
+  fromWarehouseId: "wA",
+  toWarehouseId: "wB",
+  fromUnitCostMinor: 9000,
+  toUnitCostMinor: 9500,
+  orderNumber: 1042,
+  notifyVendors: true,
+};
+
 function emptyPage(): KeysetPage<OrderListView> {
   return { data: [], page: { limit: 25, nextCursor: null, hasMore: false } };
 }
@@ -112,6 +123,9 @@ function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
       .fn()
       .mockResolvedValue({ data: [], page: { limit: 25, nextCursor: null, hasMore: false } }),
     listVendorGroups: vi.fn().mockResolvedValue([]),
+    listItemVendors: vi.fn().mockResolvedValue({ transferable: true, items: [] }),
+    transferOptions: vi.fn().mockResolvedValue({ currentUnitCostMinor: 9000, targets: [] }),
+    transferItem: vi.fn().mockResolvedValue(MOVED),
     findVendorWarehouseId: vi.fn().mockResolvedValue(null),
     listVendorGroupsForWarehouse: vi.fn().mockResolvedValue([]),
     findVendorGroupById: vi.fn().mockResolvedValue(null),
@@ -148,6 +162,79 @@ describe("OrdersService", () => {
     await expect(h.service.list(principal({ companyId: null }), {})).rejects.toBeInstanceOf(
       AppException,
     );
+  });
+
+  describe("transferItem", () => {
+    const input = { toWarehouseId: "wB", unitCostMinor: 9500 };
+
+    it("moves the line, then audits both vendors and prices and tells subscribers", async () => {
+      const view = await h.service.transferItem(principal(), ORDER, "i1", input);
+      expect(view).toEqual({ transferable: true, items: [] });
+      expect(h.repo.transferItem).toHaveBeenCalledWith(
+        { companyId: COMPANY, actorId: USER },
+        ORDER,
+        "i1",
+        input,
+      );
+      expect(h.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "order.item_transferred",
+          entityId: ORDER,
+          changes: {
+            orderItemId: "i1",
+            fromWarehouseId: "wA",
+            toWarehouseId: "wB",
+            fromUnitCostMinor: 9000,
+            toUnitCostMinor: 9500,
+          },
+        }),
+      );
+      expect(h.events.publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "order_item.vendor_transferred",
+          payload: {
+            orderId: ORDER,
+            orderNumber: 1042,
+            orderItemId: "i1",
+            fromWarehouseId: "wA",
+            toWarehouseId: "wB",
+            notifyVendors: true,
+          },
+        }),
+      );
+    });
+
+    it.each([new TransferNotAllowedError(), new TransferPriceRequiredError()])(
+      "answers a refused transfer with 422 and records nothing (%s)",
+      async (error) => {
+        h.repo.transferItem.mockRejectedValueOnce(error);
+        await expect(h.service.transferItem(principal(), ORDER, "i1", input)).rejects.toMatchObject(
+          { status: 422 },
+        );
+        expect(h.audit.record).not.toHaveBeenCalled();
+        expect(h.events.publish).not.toHaveBeenCalled();
+      },
+    );
+
+    it("is a 404 for a line that is not on the order", async () => {
+      h.repo.transferItem.mockResolvedValueOnce(null);
+      h.repo.transferOptions.mockResolvedValueOnce(null);
+      await expect(h.service.transferItem(principal(), ORDER, "i9", input)).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(h.service.transferOptions(principal(), ORDER, "i9")).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+
+    it("hides an order the caller may not see", async () => {
+      h.access.resolve.mockResolvedValue({ features: ["orders"], permissions: ["orders.manage"] });
+      h.repo.findById.mockResolvedValue(order({ assigneeId: STAFF }));
+      await expect(h.service.transferItem(principal(), ORDER, "i1", input)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(h.repo.transferItem).not.toHaveBeenCalled();
+    });
   });
 
   describe("deleteTestOrder", () => {

@@ -27,6 +27,11 @@ import {
   isValidVendorGroupStatus,
   type VendorGroupStatus,
 } from "../domain/vendor-group-status";
+import type {
+  OrderItemVendorsView,
+  TransferItemInput,
+  TransferOptionsView,
+} from "../domain/vendor-transfer";
 import { IMPORT_MAX_ROWS, mapImport, parseCsv, type ImportMapping } from "../domain/csv-import";
 import { parsePaste, type ParsedDraft } from "../domain/smart-paste";
 import {
@@ -56,6 +61,9 @@ import {
   ReferenceNotFoundError,
   OrderHasDependentsError,
   OrderNotTestError,
+  SameVendorTransferError,
+  TransferNotAllowedError,
+  TransferPriceRequiredError,
 } from "../domain/orders.errors";
 
 /** The feature that must be enabled for orders to auto-couple with stock (D2). */
@@ -732,6 +740,81 @@ export class OrdersService {
     return updated;
   }
 
+  // ---- Moving a line to another vendor (2026-12-23) ------------------------
+
+  /** Who fulfils each line of an order, and whether its lines may still move. */
+  async listItemVendors(principal: RequestPrincipal, id: string): Promise<OrderItemVendorsView> {
+    const companyId = this.requireTenant(principal);
+    await this.getOne(principal, id);
+    const view = await this.repo.listItemVendors(companyId, id);
+    if (view === null) throw AppErrors.notFound("Order not found.");
+    return view;
+  }
+
+  /** Where one line can go, and what its vendor is paid for it today. */
+  async transferOptions(
+    principal: RequestPrincipal,
+    id: string,
+    orderItemId: string,
+  ): Promise<TransferOptionsView> {
+    const companyId = this.requireTenant(principal);
+    await this.getOne(principal, id);
+    const view = await this.repo.transferOptions(companyId, id, orderItemId);
+    if (view === null) throw AppErrors.notFound("Order item not found.");
+    return view;
+  }
+
+  /**
+   * Move one line to another vendor (or the company's own warehouse). Open to
+   * anyone holding `orders.manage` who can see the order — the owner's call —
+   * so the audit row carries both warehouses and both prices.
+   */
+  async transferItem(
+    principal: RequestPrincipal,
+    id: string,
+    orderItemId: string,
+    input: TransferItemInput,
+  ): Promise<OrderItemVendorsView> {
+    const companyId = this.requireTenant(principal);
+    await this.getOne(principal, id);
+    let moved;
+    try {
+      moved = await this.repo.transferItem(
+        { companyId, actorId: principal.userId },
+        id,
+        orderItemId,
+        input,
+      );
+    } catch (error) {
+      throw this.mapError(error);
+    }
+    if (moved === null) throw AppErrors.notFound("Order item not found.");
+    const { orderNumber, notifyVendors, ...changes } = moved;
+    await this.audit.record({
+      companyId,
+      actorId: principal.userId,
+      action: "order.item_transferred",
+      entityType: "order",
+      entityId: id,
+      changes: { orderItemId, ...changes },
+    });
+    await this.events.publish({
+      type: "order_item.vendor_transferred",
+      companyId,
+      actorId: eventActorId(principal),
+      occurredAt: this.clock.now(),
+      payload: {
+        orderId: id,
+        orderNumber,
+        orderItemId,
+        fromWarehouseId: moved.fromWarehouseId,
+        toWarehouseId: moved.toWarehouseId,
+        notifyVendors,
+      },
+    });
+    return this.listItemVendors(principal, id);
+  }
+
   // ---- internals -----------------------------------------------------------
 
   /** Record the durable audit row + emit `order.status_changed` for a transition. */
@@ -900,7 +983,10 @@ export class OrdersService {
       error instanceof EmptyOrderError ||
       error instanceof InvalidAmountError ||
       error instanceof PaymentStatusMismatchError ||
-      error instanceof OrderItemsLockedError
+      error instanceof OrderItemsLockedError ||
+      error instanceof TransferNotAllowedError ||
+      error instanceof SameVendorTransferError ||
+      error instanceof TransferPriceRequiredError
     ) {
       const field = "field" in error && typeof error.field === "string" ? error.field : "status";
       return new AppException(

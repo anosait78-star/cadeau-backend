@@ -200,6 +200,19 @@ export interface EventPayloads {
     readonly override: boolean;
   };
   /**
+   * One order line moved from a vendor to another (2026-12-23). Ids and the
+   * order number only. `notifyVendors` is false while the order has not
+   * reached the vendors yet — entering `processing` tells them itself.
+   */
+  "order_item.vendor_transferred": {
+    readonly orderId: string;
+    readonly orderNumber: number;
+    readonly orderItemId: string;
+    readonly fromWarehouseId: string | null;
+    readonly toWarehouseId: string;
+    readonly notifyVendors: boolean;
+  };
+  /**
    * Money was collected against an order (EPIC-11 emits it on a COD collection;
    * finance EPIC-13 reads it). `amountMinor` is the positive delta collected.
    */

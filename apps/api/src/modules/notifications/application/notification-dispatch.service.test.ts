@@ -373,6 +373,60 @@ describe("NotificationDispatchService", () => {
     });
   });
 
+  describe("order_item.vendor_transferred", () => {
+    const transferred = (
+      notifyVendors: boolean,
+      fromWarehouseId: string | null = "wA",
+    ): DomainEvent<"order_item.vendor_transferred"> => ({
+      type: "order_item.vendor_transferred",
+      companyId: COMPANY,
+      actorId: ACTOR,
+      occurredAt: 1_700_000_000_000,
+      payload: {
+        orderId: ORDER,
+        orderNumber: 1042,
+        orderItemId: "i1",
+        fromWarehouseId,
+        toWarehouseId: "wB",
+        notifyVendors,
+      },
+    });
+
+    it("tells the new vendor to prepare and the old one to stop, naming neither to the other", async () => {
+      h.messagingFacts.listWarehouseVendorUsers.mockImplementation((_c: string, w: string) =>
+        Promise.resolve([w === "wA" ? "vendorA" : "vendorB"]),
+      );
+      await h.handlers.get("order_item.vendor_transferred")?.(transferred(true));
+      expect(h.repo.create).toHaveBeenCalledWith(
+        COMPANY,
+        "vendorB",
+        expect.objectContaining({
+          type: "order_vendor_group.assigned",
+          payload: { orderId: ORDER, orderNumber: 1042, warehouseId: "wB" },
+        }),
+      );
+      expect(h.repo.create).toHaveBeenCalledWith(
+        COMPANY,
+        "vendorA",
+        expect.objectContaining({
+          type: "order_vendor_group.unassigned",
+          payload: { orderId: ORDER, orderNumber: 1042, warehouseId: "wA" },
+        }),
+      );
+    });
+
+    it("stays quiet before the order has reached the vendors", async () => {
+      await h.handlers.get("order_item.vendor_transferred")?.(transferred(false));
+      expect(h.repo.create).not.toHaveBeenCalled();
+    });
+
+    it("has no old vendor to tell when the line had no warehouse", async () => {
+      h.messagingFacts.listWarehouseVendorUsers.mockResolvedValue(["vendorB"]);
+      await h.handlers.get("order_item.vendor_transferred")?.(transferred(true, null));
+      expect(h.repo.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("order.status_changed → processing (Vendor Accounts, Phase 5)", () => {
     it("notifies each vendor who has a group on this order, with only their own ids", async () => {
       h.orderFacts.listVendorGroupRecipients.mockResolvedValueOnce([

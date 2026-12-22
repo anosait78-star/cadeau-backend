@@ -1231,6 +1231,9 @@ describe("FinanceRepository — cash center + P&L (M13.5, D6)", () => {
     for (const undo of ["cancelled", "returned", "test"]) expect(values).toContain(undo);
     // A vendor line is costed at its wholesale price, an own line at its snapshot.
     expect(sql).toContain("wholesale_cost_minor");
+    // A transferred line's own price wins; a manual order's vendor sits on the order.
+    expect(sql).toContain("oi.vendor_unit_cost_minor");
+    expect(sql).toContain("COALESCE(oi.warehouse_id, r.warehouse_id)");
     expect(sql).toContain("cost_snapshot");
     // A delivered line nobody priced sits in the ledger at zero, flagged.
     expect(sql).toContain("v.needs_pricing");

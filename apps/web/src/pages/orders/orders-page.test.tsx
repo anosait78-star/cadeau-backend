@@ -368,7 +368,8 @@ describe("OrdersPage", () => {
     expect(within(dialog).getByRole("heading", { name: "Order no. 1042" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Items" }));
-    expect(await screen.findByText(/T — L × 2/)).toBeInTheDocument();
+    expect(await within(dialog).findByText("T — L")).toBeInTheDocument();
+    expect(within(dialog).getByText(/^2 ×/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Activities" }));
     expect(await screen.findByText(/created/)).toBeInTheDocument();

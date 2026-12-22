@@ -1658,7 +1658,7 @@ export class FinanceRepository implements FinanceRepositoryPort {
   ): Promise<PnlOrderFactsRow | undefined> {
     const rows = await tx.$queryRaw<PnlOrderFactsRow[]>`
       WITH recognised AS (
-        SELECT o.id,
+        SELECT o.id, o.warehouse_id,
                (o.subtotal - o.discount + o.gift_wrap_fee_minor) AS goods,
                o.shipping_fee AS shipping,
                COALESCE(
@@ -1687,19 +1687,20 @@ export class FinanceRepository implements FinanceRepositoryPort {
               FROM (
                 SELECT oi.quantity, oi.cost_snapshot,
                        (EXISTS (SELECT 1 FROM public.company_members m
-                                 WHERE m.warehouse_id = oi.warehouse_id)
+                                 WHERE m.warehouse_id = COALESCE(oi.warehouse_id, r.warehouse_id))
                         OR EXISTS (SELECT 1 FROM public.storefront_connection_vendor_warehouses s
-                                    WHERE s.warehouse_id = oi.warehouse_id)) AS is_vendor,
+                                    WHERE s.warehouse_id = COALESCE(oi.warehouse_id, r.warehouse_id))) AS is_vendor,
                        COALESCE(
                          (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
                            WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
                            LIMIT 1),
+                         oi.vendor_unit_cost_minor,
                          pv.wholesale_cost_minor) AS unit_cost,
                        COALESCE(
                          (SELECT v.needs_pricing FROM public.vendor_ledger_entries v
                            WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
                            LIMIT 1),
-                         pv.wholesale_cost_minor IS NULL) AS unpriced
+                         COALESCE(oi.vendor_unit_cost_minor, pv.wholesale_cost_minor) IS NULL) AS unpriced
                   FROM public.order_items oi
                   JOIN public.product_variants pv ON pv.id = oi.variant_id
                  WHERE oi.order_id = r.id

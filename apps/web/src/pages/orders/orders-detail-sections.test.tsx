@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { renderHook } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,6 +96,30 @@ describe("useOrderDetailData", () => {
     expect(result.current.error).toBe(false);
   });
 
+  it("refreshes the activity in place, without the loading state", async () => {
+    const loading: boolean[] = [];
+    const { result } = renderHook(() => {
+      const data = useOrderDetailData("o1");
+      loading.push(data.loading);
+      return data;
+    });
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    loading.length = 0;
+    fetchMock.mockImplementation((input: string | URL) =>
+      Promise.resolve(
+        json(200, {
+          data: String(input).includes("/activity")
+            ? [{ id: "a1", kind: "vendor_transferred", fromValue: "A", toValue: "B", note: null }]
+            : [],
+          aggregateStatus: null,
+        }),
+      ),
+    );
+    act(() => result.current.refreshTracking());
+    await waitFor(() => expect(result.current.activity).toHaveLength(1));
+    expect(loading).not.toContain(true);
+  });
+
   it("surfaces the aggregate vendor status alongside the groups (Phase 8)", async () => {
     fetchMock.mockImplementation((input: string | URL) => {
       const url = String(input);
@@ -191,6 +215,33 @@ describe("buildOrderDetailSections", () => {
 
     render(<div>{build(ORDER_DETAIL)?.content}</div>);
     expect(screen.queryByText("orders.field.remaining")).not.toBeInTheDocument();
+  });
+
+  it("spells out a vendor transfer in the activity log, both names and the note", () => {
+    const sections = buildOrderDetailSections({
+      detail: ORDER_DETAIL,
+      activity: [
+        {
+          id: "a1",
+          kind: "vendor_transferred",
+          fromValue: "Store A",
+          toValue: "Store B",
+          note: "Mug",
+          actorId: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      vendorGroups: [],
+      t,
+      locale: "en",
+      companyId: "co1",
+      onNotify: () => {},
+      onPatch: () => {},
+    });
+    render(<div>{sections.find((s) => s.key === "activities")?.content}</div>);
+    for (const text of ["orders.transfer.activity", "Store A", "Store B", "Mug"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
   });
 
   it("shows where the order came from, and nothing when nobody said", () => {

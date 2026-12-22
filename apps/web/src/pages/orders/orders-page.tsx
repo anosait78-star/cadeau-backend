@@ -571,6 +571,7 @@ function OrdersScreen(): ReactNode {
           onVendorGroupUpdated: capabilities.has({ permission: "orders.vendor_groups.override" })
             ? detailData.patchVendorGroup
             : undefined,
+          onItemTransferred: detailData.refreshTracking,
         })
       : [];
 

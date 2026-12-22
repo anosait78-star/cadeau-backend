@@ -9,6 +9,9 @@ import {
   ReasonRequiredError,
   OrderHasDependentsError,
   OrderNotTestError,
+  SameVendorTransferError,
+  TransferNotAllowedError,
+  TransferPriceRequiredError,
 } from "../domain/orders.errors";
 import { orderSource, OrdersRepository } from "./orders.repository";
 
@@ -88,14 +91,19 @@ function makeRepo() {
     },
     orderItem: {
       create: vi.fn().mockResolvedValue({}),
+      findFirst: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([{ variantId: "v1", quantity: 2n }]),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     orderActivity: {
       create: vi.fn().mockResolvedValue({}),
+      findFirst: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
     },
     orderVendorGroup: {
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
@@ -138,6 +146,7 @@ function makeRepo() {
     },
     stockReservation: {
       create: vi.fn().mockResolvedValue({}),
+      findFirst: vi.fn().mockResolvedValue(null),
       findMany: vi
         .fn()
         .mockResolvedValue([{ id: "res1", warehouseId: "w1", variantId: "v1", quantity: 2n }]),
@@ -166,6 +175,7 @@ function makeRepo() {
                 status: lock.status,
                 customer_id: CUSTOMER,
                 warehouse_id: lock.warehouseId,
+                order_number: 1042n,
                 total: lock.total,
                 collected_amount: lock.collectedAmount,
               },
@@ -530,6 +540,19 @@ describe("OrdersRepository — transition", () => {
           amountMinor: 0n,
           needsPricing: true,
         }),
+      ]);
+    });
+
+    it("owes a transferred line at its own price, not the product's", async () => {
+      const { repo, models, lock } = makeRepo();
+      lock.status = "delivered";
+      models.orderItem.findMany.mockResolvedValueOnce([
+        { ...deliveredLines()[0], vendorUnitCostMinor: 7000n },
+      ]);
+      models.warehouse.findMany.mockResolvedValueOnce([{ id: "w-vendor" }]);
+      await repo.transition(actor, "o1", { toStatus: "completed", applyStock: false });
+      expect(models.vendorLedgerEntry.createMany.mock.calls[0]![0].data).toEqual([
+        expect.objectContaining({ unitCostMinor: 7000n, amountMinor: 14000n, needsPricing: false }),
       ]);
     });
 
@@ -1213,6 +1236,206 @@ describe("OrdersRepository — listVendorGroups (Vendor Accounts, Phase 2)", () 
 
     const groups = await repo.listVendorGroups(actor, "o1");
     expect(groups[0]).toMatchObject({ vendorMemberId: null, vendorName: null });
+  });
+});
+
+describe("OrdersRepository — moving a line to another vendor", () => {
+  function setup(status = "processing") {
+    const h = makeRepo();
+    h.lock.status = status;
+    h.models.orderItem.findFirst.mockResolvedValue({
+      id: "i1",
+      variantId: "v1",
+      quantity: 2n,
+      nameSnapshot: "Mug",
+      warehouseId: "wA",
+      vendorUnitCostMinor: null,
+      variant: { wholesaleCostMinor: 9000n },
+    });
+    // Both are vendors, unless a test says otherwise; the last call names them.
+    h.models.warehouse.findMany.mockResolvedValue([
+      { id: "wA", name: "Store A" },
+      { id: "wB", name: "Store B" },
+    ]);
+    h.models.orderItem.findMany.mockResolvedValue([]);
+    return h;
+  }
+  const input = { toWarehouseId: "wB", unitCostMinor: 9500, reason: "نفد عند التاجر" };
+
+  it("moves the line with its new price and logs who, from, to and why", async () => {
+    const { repo, models } = setup();
+    expect(await repo.transferItem(actor, "o1", "i1", input)).toEqual({
+      fromWarehouseId: "wA",
+      toWarehouseId: "wB",
+      fromUnitCostMinor: 9000,
+      toUnitCostMinor: 9500,
+      orderNumber: 1042,
+      notifyVendors: true,
+    });
+    expect(models.orderItem.updateMany.mock.calls[0]![0].data).toMatchObject({
+      warehouseId: "wB",
+      vendorUnitCostMinor: 9500n,
+      updatedBy: ACTOR,
+    });
+    const activity = models.orderActivity.create.mock.calls[0]![0].data;
+    expect(activity).toMatchObject({
+      kind: "vendor_transferred",
+      fromValue: "Store A",
+      toValue: "Store B",
+    });
+    expect(activity.note).toContain("90.00 ← 95.00");
+    expect(activity.note).toContain("نفد عند التاجر");
+  });
+
+  it("moves the held stock too, even though the target has none", async () => {
+    const { repo, models, level } = setup();
+    level.onHand = 0n;
+    level.committed = 2n;
+    models.stockReservation.findFirst.mockResolvedValueOnce({ id: "res1", warehouseId: "wA" });
+    await repo.transferItem(actor, "o1", "i1", input);
+    const committed = models.inventoryStock.updateMany.mock.calls.map((c) => c[0].data.committed);
+    expect(committed).toEqual([{ increment: -2n }, { increment: 2n }]);
+    expect(models.stockReservation.updateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "res1" },
+      data: { status: "released" },
+    });
+    expect(models.stockReservation.create.mock.calls[0]![0].data).toMatchObject({
+      warehouseId: "wB",
+      quantity: 2n,
+      status: "active",
+    });
+  });
+
+  it("touches no stock when the order holds none", async () => {
+    const { repo, models } = setup("new");
+    const moved = await repo.transferItem(actor, "o1", "i1", input);
+    expect(moved?.notifyVendors).toBe(false);
+    expect(models.inventoryStock.updateMany).not.toHaveBeenCalled();
+    expect(models.stockReservation.create).not.toHaveBeenCalled();
+  });
+
+  it("drops the old vendor's group only when nothing of theirs is left", async () => {
+    const empty = setup();
+    await empty.repo.transferItem(actor, "o1", "i1", input);
+    expect(empty.models.orderVendorGroup.deleteMany).toHaveBeenCalledWith({
+      where: { orderId: "o1", companyId: COMPANY, warehouseId: "wA" },
+    });
+
+    const kept = setup();
+    kept.models.orderItem.count.mockResolvedValueOnce(1);
+    await kept.repo.transferItem(actor, "o1", "i1", input);
+    expect(kept.models.orderVendorGroup.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("puts a target vendor who had already finished back to new", async () => {
+    const { repo, models } = setup();
+    await repo.transferItem(actor, "o1", "i1", input);
+    expect(models.orderVendorGroup.updateMany.mock.calls[0]![0]).toMatchObject({
+      where: { orderId: "o1", warehouseId: "wB" },
+      data: { status: "new" },
+    });
+  });
+
+  it("needs a price for a vendor, and drops it for the company's own warehouse", async () => {
+    const priced = setup();
+    await expect(
+      priced.repo.transferItem(actor, "o1", "i1", { toWarehouseId: "wB" }),
+    ).rejects.toBeInstanceOf(TransferPriceRequiredError);
+
+    const own = setup();
+    own.models.warehouse.findMany.mockResolvedValueOnce([{ id: "wA" }]); // wB is not a vendor
+    const moved = await own.repo.transferItem(actor, "o1", "i1", input);
+    expect(moved?.toUnitCostMinor).toBeNull();
+    expect(own.models.orderItem.updateMany.mock.calls[0]![0].data.vendorUnitCostMinor).toBeNull();
+  });
+
+  it("refuses once the order shipped, even when postponed afterwards", async () => {
+    const shipped = setup("shipped");
+    await expect(shipped.repo.transferItem(actor, "o1", "i1", input)).rejects.toBeInstanceOf(
+      TransferNotAllowedError,
+    );
+    const postponed = setup("postponed");
+    postponed.models.orderActivity.findFirst.mockResolvedValueOnce({ id: "a1" });
+    await expect(postponed.repo.transferItem(actor, "o1", "i1", input)).rejects.toBeInstanceOf(
+      TransferNotAllowedError,
+    );
+    expect(postponed.models.orderItem.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses the vendor who already has it, and an unknown line", async () => {
+    const same = setup();
+    await expect(
+      same.repo.transferItem(actor, "o1", "i1", { toWarehouseId: "wA", unitCostMinor: 1 }),
+    ).rejects.toBeInstanceOf(SameVendorTransferError);
+    const missing = setup();
+    missing.models.orderItem.findFirst.mockResolvedValueOnce(null);
+    expect(await missing.repo.transferItem(actor, "o1", "i9", input)).toBeNull();
+  });
+
+  it("names each line's vendor, falling back to the order's own warehouse", async () => {
+    const { repo, models } = makeRepo();
+    models.order.findFirst.mockResolvedValueOnce({ status: "ready", warehouseId: "wOwn" });
+    models.orderItem.findMany.mockResolvedValueOnce([
+      { id: "i1", variantId: "v1", warehouseId: "wA" },
+      { id: "i2", variantId: "v2", warehouseId: null },
+    ]);
+    models.warehouse.findMany
+      .mockResolvedValueOnce([
+        { id: "wA", name: "Store A" },
+        { id: "wOwn", name: "Cadeau" },
+      ])
+      .mockResolvedValueOnce([{ id: "wA" }]);
+    models.orderVendorGroup.findMany.mockResolvedValueOnce([
+      { warehouseId: "wA", status: "processing" },
+    ]);
+    expect(await repo.listItemVendors(COMPANY, "o1")).toEqual({
+      transferable: true,
+      items: [
+        {
+          orderItemId: "i1",
+          imageUrl: null,
+          warehouseId: "wA",
+          warehouseName: "Store A",
+          isVendor: true,
+          vendorStatus: "processing",
+        },
+        {
+          orderItemId: "i2",
+          imageUrl: null,
+          warehouseId: "wOwn",
+          warehouseName: "Cadeau",
+          isVendor: false,
+          vendorStatus: null,
+        },
+      ],
+    });
+  });
+
+  it("offers every other active warehouse and the current price", async () => {
+    const { repo, models } = makeRepo();
+    models.orderItem.findFirst.mockResolvedValueOnce({
+      warehouseId: "wA",
+      vendorUnitCostMinor: 8000n,
+      variant: { wholesaleCostMinor: 9000n },
+      order: { warehouseId: null },
+    });
+    models.warehouse.findMany.mockResolvedValueOnce([
+      { id: "wB", name: "B", vendorMappings: [{ id: "m" }], vendorMembers: [] },
+      { id: "wC", name: "C", vendorMappings: [], vendorMembers: [{ status: "active" }] },
+      { id: "wOwn", name: "Cadeau", vendorMappings: [], vendorMembers: [] },
+    ]);
+    expect(await repo.transferOptions(COMPANY, "o1", "i1")).toEqual({
+      currentUnitCostMinor: 8000,
+      targets: [
+        { warehouseId: "wB", name: "B", isVendor: true, hasAccount: false },
+        { warehouseId: "wC", name: "C", isVendor: true, hasAccount: true },
+        { warehouseId: "wOwn", name: "Cadeau", isVendor: false, hasAccount: false },
+      ],
+    });
+    expect(models.warehouse.findMany.mock.calls[0]![0].where).toMatchObject({
+      isActive: true,
+      id: { not: "wA" },
+    });
   });
 });
 

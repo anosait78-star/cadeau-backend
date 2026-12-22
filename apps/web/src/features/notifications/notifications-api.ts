@@ -8,6 +8,8 @@ export type NotificationType =
   | "payment.collected"
   /** Vendor Accounts, Phase 5 — sent to a vendor when their group is assigned. */
   | "order_vendor_group.assigned"
+  /** 2026-12-23 — sent to a vendor when a product is moved off them. */
+  | "order_vendor_group.unassigned"
   /** EPIC-17 M17.5 — a message landed in a vendor conversation. */
   | "message.received"
   /** Vendor payouts — a payout was sent to, confirmed by (or for), or withdrawn from a vendor. */

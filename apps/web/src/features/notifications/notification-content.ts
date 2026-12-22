@@ -127,6 +127,13 @@ export function notificationText(
         body: t("notifications.content.vendorGroupAssigned.body", { orderNumber }),
       };
     }
+    case "order_vendor_group.unassigned": {
+      if (orderNumber === undefined) return stored;
+      return {
+        title: t("notifications.content.vendorGroupUnassigned.title"),
+        body: t("notifications.content.vendorGroupUnassigned.body", { orderNumber }),
+      };
+    }
     case "message.received": {
       // `preview` is the same capped string already visible on the thread
       // list through `GET /threads` — never the raw message body (EPIC-17

@@ -18,6 +18,8 @@ export const NOTIFICATION_TYPES = [
    * only that vendor's own ids, never the full order or other vendors' data.
    */
   "order_vendor_group.assigned",
+  /** 2026-12-23 — a line was moved off this vendor to another; never says to whom. */
+  "order_vendor_group.unassigned",
   /**
    * A message landed in a vendor conversation (EPIC-17 M17.5). Sent on
    * `message.created` to the other side of that one thread — every

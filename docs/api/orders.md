@@ -29,22 +29,25 @@ lists with deep-linking, and a pivotal `collectedAmount`. Follows
 
 ## Endpoints (delivered)
 
-| Method | Path                                                  | Purpose                                                                                                   | Permission                      |
-| ------ | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| GET    | `/v1/orders`                                          | List (keyset + filters + deep-linking).                                                                   | `orders.read`                   |
-| GET    | `/v1/orders/status-counts`                            | Per-status counts for the status tabs.                                                                    | `orders.read`                   |
-| POST   | `/v1/orders`                                          | Create an order (now accepts `warehouseId`, `paymentStatus`, `collectedAmount`). `Idempotency-Key`.       | `orders.manage`                 |
-| GET    | `/v1/orders/{orderId}`                                | Detail (items + money).                                                                                   | `orders.read`                   |
-| PATCH  | `/v1/orders/{orderId}`                                | Edit order fields (incl. `collectedAmount`).                                                              | `orders.manage`                 |
-| POST   | `/v1/orders/{orderId}/status`                         | Transition status (state machine).                                                                        | `orders.manage`                 |
-| POST   | `/v1/orders/{orderId}/assign`                         | Assign to a member (`null` unassigns).                                                                    | `orders.manage`                 |
-| POST   | `/v1/orders/bulk/status`                              | Bulk status change (per-item results).                                                                    | `orders.manage`                 |
-| POST   | `/v1/orders/bulk/assign`                              | Bulk assignment (per-item results).                                                                       | `orders.manage`                 |
-| POST   | `/v1/orders/parse`                                    | Deterministic smart-paste → draft fields.                                                                 | `orders.manage`                 |
-| POST   | `/v1/orders/import`                                   | Import CSV with column mapping.                                                                           | `orders.manage`                 |
-| GET    | `/v1/orders/{orderId}/activity`                       | Activity log (keyset).                                                                                    | `orders.read`                   |
-| GET    | `/v1/orders/{orderId}/vendor-groups`                  | The order's items grouped by warehouse (Vendor Accounts, Phase 2/3) — the company-side tracking view.     | `orders.read`                   |
-| POST   | `/v1/orders/{orderId}/vendor-groups/{groupId}/status` | Set any vendor group's status, in either direction — the manager-level correction of a vendor's own move. | `orders.vendor_groups.override` |
+| Method | Path                                                   | Purpose                                                                                                   | Permission                      |
+| ------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| GET    | `/v1/orders`                                           | List (keyset + filters + deep-linking).                                                                   | `orders.read`                   |
+| GET    | `/v1/orders/status-counts`                             | Per-status counts for the status tabs.                                                                    | `orders.read`                   |
+| POST   | `/v1/orders`                                           | Create an order (now accepts `warehouseId`, `paymentStatus`, `collectedAmount`). `Idempotency-Key`.       | `orders.manage`                 |
+| GET    | `/v1/orders/{orderId}`                                 | Detail (items + money).                                                                                   | `orders.read`                   |
+| PATCH  | `/v1/orders/{orderId}`                                 | Edit order fields (incl. `collectedAmount`).                                                              | `orders.manage`                 |
+| POST   | `/v1/orders/{orderId}/status`                          | Transition status (state machine).                                                                        | `orders.manage`                 |
+| POST   | `/v1/orders/{orderId}/assign`                          | Assign to a member (`null` unassigns).                                                                    | `orders.manage`                 |
+| POST   | `/v1/orders/bulk/status`                               | Bulk status change (per-item results).                                                                    | `orders.manage`                 |
+| POST   | `/v1/orders/bulk/assign`                               | Bulk assignment (per-item results).                                                                       | `orders.manage`                 |
+| POST   | `/v1/orders/parse`                                     | Deterministic smart-paste → draft fields.                                                                 | `orders.manage`                 |
+| POST   | `/v1/orders/import`                                    | Import CSV with column mapping.                                                                           | `orders.manage`                 |
+| GET    | `/v1/orders/{orderId}/activity`                        | Activity log (keyset).                                                                                    | `orders.read`                   |
+| GET    | `/v1/orders/{orderId}/vendor-groups`                   | The order's items grouped by warehouse (Vendor Accounts, Phase 2/3) — the company-side tracking view.     | `orders.read`                   |
+| GET    | `/v1/orders/{orderId}/item-vendors`                    | Who fulfils each line, and whether lines may still move (`transferable`).                                 | `orders.read`                   |
+| GET    | `/v1/orders/{orderId}/items/{itemId}/transfer-options` | Where a line can move, and what its vendor is paid today.                                                 | `orders.manage`                 |
+| POST   | `/v1/orders/{orderId}/items/{itemId}/transfer`         | Move a line to another vendor (`toWarehouseId`, `unitCostMinor`, `reason`).                               | `orders.manage`                 |
+| POST   | `/v1/orders/{orderId}/vendor-groups/{groupId}/status`  | Set any vendor group's status, in either direction — the manager-level correction of a vendor's own move. | `orders.vendor_groups.override` |
 
 **Plus** on the customers module (the inherited EPIC-10 debt, decision D5):
 `GET /v1/customers/{id}/orders`, `POST /v1/customers/merge`, the `hasOrders`
@@ -123,6 +126,15 @@ future notification dispatcher can react without any change to the emitter.
   rule. Example: 4 of 5 vendor groups `delivered` and 1 still `new`
   aggregates to `"new"`, not `"delivered"` — the order isn't done until
   every vendor is.
+- **Moving a line to another vendor (2026-12-23):** allowed until the order
+  ships (an order postponed after shipping stays locked). The target needs no
+  stock for the product. `unitCostMinor` — the new vendor's per-unit price — is
+  required for a vendor target and stored on the line
+  (`order_items.vendor_unit_cost_minor`); the ledger, vendor views, P&L and
+  profitability read it before the variant's wholesale price. In one
+  transaction: the reservation moves, an emptied vendor group is removed, the
+  target's group returns to `new`, and a `vendor_transferred` activity is
+  written. Emits `order_item.vendor_transferred`. Sell prices never change.
 - **Audit trail review (Vendor Accounts, Phase 6):** every vendor group
   status change also appends a `vendor_status_changed` row to the **Parent
   Order's own** activity log (`order_activities` — the same table/endpoint

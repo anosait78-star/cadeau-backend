@@ -102,6 +102,30 @@ export class OrderItemsLockedError extends Error {
   }
 }
 
+/** The order already shipped (or closed), so its lines can't change vendor. */
+export class TransferNotAllowedError extends Error {
+  constructor(readonly field: "status" = "status") {
+    super("لا يمكن تحويل المنتج لتاجر آخر بعد شحن الطلب أو إغلاقه.");
+    this.name = "TransferNotAllowedError";
+  }
+}
+
+/** The chosen vendor already has this line. */
+export class SameVendorTransferError extends Error {
+  constructor(readonly field: "toWarehouseId" = "toWarehouseId") {
+    super("المنتج موجود بالفعل عند هذا التاجر.");
+    this.name = "SameVendorTransferError";
+  }
+}
+
+/** A move to a vendor came without the price that vendor is paid. */
+export class TransferPriceRequiredError extends Error {
+  constructor(readonly field: "unitCostMinor" = "unitCostMinor") {
+    super("سعر الجملة عند التاجر الجديد مطلوب.");
+    this.name = "TransferPriceRequiredError";
+  }
+}
+
 /** The supplied `paymentStatus` is inconsistent with `collectedAmount` vs the order total. */
 export class PaymentStatusMismatchError extends Error {
   constructor(readonly field: "paymentStatus" = "paymentStatus") {

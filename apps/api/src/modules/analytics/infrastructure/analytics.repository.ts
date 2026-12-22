@@ -332,7 +332,7 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
                   ON o.id = oi.order_id
                  AND o.status NOT IN (${Prisma.join(VOID_ORDER_STATUSES)})
                )
-            ON oi.warehouse_id = w.id
+            ON COALESCE(oi.warehouse_id, o.warehouse_id) = w.id
            AND oi.company_id = w.company_id
            AND oi.created_at BETWEEN ${window.from} AND ${window.to}
          WHERE w.company_id = ${companyId}::uuid
@@ -442,7 +442,7 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
     const unit = TRUNC_UNIT[granularity];
     return tx.$queryRaw<ProfitabilityBucketRow[]>`
       WITH recognised AS (
-        SELECT o.id,
+        SELECT o.id, o.warehouse_id,
                (o.subtotal - o.discount + o.gift_wrap_fee_minor + o.shipping_fee) AS revenue,
                COALESCE(
                  (SELECT min(a.created_at) FROM public.order_activities a
@@ -471,19 +471,20 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
               FROM (
                 SELECT oi.quantity, oi.cost_snapshot,
                        (EXISTS (SELECT 1 FROM public.company_members m
-                                 WHERE m.warehouse_id = oi.warehouse_id)
+                                 WHERE m.warehouse_id = COALESCE(oi.warehouse_id, r.warehouse_id))
                         OR EXISTS (SELECT 1 FROM public.storefront_connection_vendor_warehouses s
-                                    WHERE s.warehouse_id = oi.warehouse_id)) AS is_vendor,
+                                    WHERE s.warehouse_id = COALESCE(oi.warehouse_id, r.warehouse_id))) AS is_vendor,
                        COALESCE(
                          (SELECT v.unit_cost_minor FROM public.vendor_ledger_entries v
                            WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
                            LIMIT 1),
+                         oi.vendor_unit_cost_minor,
                          pv.wholesale_cost_minor) AS unit_cost,
                        COALESCE(
                          (SELECT v.needs_pricing FROM public.vendor_ledger_entries v
                            WHERE v.order_item_id = oi.id AND v.kind = 'accrual'
                            LIMIT 1),
-                         pv.wholesale_cost_minor IS NULL) AS unpriced
+                         COALESCE(oi.vendor_unit_cost_minor, pv.wholesale_cost_minor) IS NULL) AS unpriced
                   FROM public.order_items oi
                   JOIN public.product_variants pv ON pv.id = oi.variant_id
                  WHERE oi.order_id = r.id

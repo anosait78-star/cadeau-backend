@@ -46,6 +46,9 @@ import {
   ReferenceNotFoundError,
   OrderHasDependentsError,
   OrderNotTestError,
+  SameVendorTransferError,
+  TransferNotAllowedError,
+  TransferPriceRequiredError,
 } from "../domain/orders.errors";
 import {
   buildVendorAccruals,
@@ -61,6 +64,14 @@ import type {
   UpdateOrderInput,
   WriteActor,
 } from "../domain/orders-repository.port";
+import {
+  canTransferItems,
+  shouldNotifyVendorsOfTransfer,
+  type OrderItemVendorsView,
+  type TransferItemInput,
+  type TransferItemResult,
+  type TransferOptionsView,
+} from "../domain/vendor-transfer";
 import { ORDERS_PRISMA_CLIENT } from "./prisma-client.provider";
 import { decrypt, encrypt } from "@cadeau/crypto";
 import { APP_CONFIG, type InjectedAppConfig } from "../../../shared/config/config.tokens";
@@ -802,13 +813,18 @@ export class OrdersRepository implements OrdersRepositoryPort {
    * What a vendor is paid per unit for each of their order lines — shown to
    * the vendor in place of the store's sell price, which they must never see.
    * The vendor ledger's frozen accrual wins; a line not accrued yet falls back
-   * to the variant's current wholesale cost; unpriced → 0 + `needsPricing`.
+   * to its own price (set by a vendor transfer), then to the variant's current
+   * wholesale cost; unpriced → 0 + `needsPricing`.
    * Call AFTER {@link productImagesByVariant} (both read product variants).
    */
   private async vendorUnitPrices(
     tx: Tx,
     companyId: string,
-    items: readonly { readonly id: string; readonly variantId: string }[],
+    items: readonly {
+      readonly id: string;
+      readonly variantId: string;
+      readonly vendorUnitCostMinor: bigint | null;
+    }[],
   ): Promise<Map<string, { price: number; needsPricing: boolean }>> {
     const prices = new Map<string, { price: number; needsPricing: boolean }>();
     if (items.length === 0) return prices;
@@ -831,7 +847,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
     });
     const costByVariant = new Map(variants.map((v) => [v.id, v.wholesaleCostMinor]));
     for (const item of missing) {
-      const cost = costByVariant.get(item.variantId) ?? null;
+      const cost = item.vendorUnitCostMinor ?? costByVariant.get(item.variantId) ?? null;
       prices.set(item.id, {
         price: cost === null ? 0 : Number(cost),
         needsPricing: cost === null,
@@ -941,6 +957,307 @@ export class OrdersRepository implements OrdersRepositoryPort {
     });
   }
 
+  // ---- Moving a line to another vendor (2026-12-23) -------------------------
+
+  async listItemVendors(companyId: string, orderId: string): Promise<OrderItemVendorsView | null> {
+    return this.tenantTx(companyId, async (tx) => {
+      const order = await tx.order.findFirst({
+        where: { id: orderId, companyId },
+        select: { status: true, warehouseId: true },
+      });
+      if (order === null) return null;
+      const items = await tx.orderItem.findMany({
+        where: { orderId, companyId },
+        select: { id: true, variantId: true, warehouseId: true },
+        orderBy: { createdAt: "asc" },
+      });
+      const imageByVariant = await this.productImagesByVariant(
+        tx,
+        companyId,
+        items.map((i) => i.variantId),
+      );
+      const lines = items.map((item) => ({
+        id: item.id,
+        imageUrl: imageByVariant.get(item.variantId) ?? null,
+        warehouseId: effectiveWarehouseOf(item, order.warehouseId),
+      }));
+      const ids = [
+        ...new Set(lines.map((l) => l.warehouseId).filter((id): id is string => id !== null)),
+      ];
+      const warehouses = await tx.warehouse.findMany({
+        where: { id: { in: ids }, companyId },
+        select: { id: true, name: true },
+      });
+      const vendorIds = await this.vendorWarehouseIds(tx, companyId, ids);
+      const groups = await tx.orderVendorGroup.findMany({
+        where: { orderId, companyId, warehouseId: { in: ids } },
+        select: { warehouseId: true, status: true },
+      });
+      const nameById = new Map(warehouses.map((w) => [w.id, w.name]));
+      const statusById = new Map(groups.map((g) => [g.warehouseId, g.status]));
+      return {
+        transferable: canTransferItems(
+          order.status as OrderStatus,
+          await this.wasShipped(tx, companyId, orderId),
+        ),
+        items: lines.map(({ id, imageUrl, warehouseId }) => ({
+          orderItemId: id,
+          imageUrl,
+          warehouseId,
+          warehouseName: warehouseId === null ? null : (nameById.get(warehouseId) ?? null),
+          isVendor: warehouseId !== null && vendorIds.has(warehouseId),
+          vendorStatus: warehouseId === null ? null : (statusById.get(warehouseId) ?? null),
+        })),
+      };
+    });
+  }
+
+  async transferOptions(
+    companyId: string,
+    orderId: string,
+    orderItemId: string,
+  ): Promise<TransferOptionsView | null> {
+    return this.tenantTx(companyId, async (tx) => {
+      const item = await tx.orderItem.findFirst({
+        where: { id: orderItemId, orderId, companyId },
+        select: {
+          warehouseId: true,
+          vendorUnitCostMinor: true,
+          variant: { select: { wholesaleCostMinor: true } },
+          order: { select: { warehouseId: true } },
+        },
+      });
+      if (item === null) return null;
+      const current = effectiveWarehouseOf(item, item.order.warehouseId);
+      const warehouses = await tx.warehouse.findMany({
+        where: { companyId, isActive: true, ...(current === null ? {} : { id: { not: current } }) },
+        select: {
+          id: true,
+          name: true,
+          vendorMappings: { select: { id: true }, take: 1 },
+          vendorMembers: { select: { status: true } },
+        },
+        orderBy: { name: "asc" },
+      });
+      const cost = item.vendorUnitCostMinor ?? item.variant.wholesaleCostMinor;
+      return {
+        currentUnitCostMinor: cost === null ? null : Number(cost),
+        targets: warehouses.map((w) => ({
+          warehouseId: w.id,
+          name: w.name,
+          isVendor: w.vendorMappings.length > 0 || w.vendorMembers.length > 0,
+          hasAccount: w.vendorMembers.some((m) => m.status === "active"),
+        })),
+      };
+    });
+  }
+
+  async transferItem(
+    actor: WriteActor,
+    orderId: string,
+    orderItemId: string,
+    input: TransferItemInput,
+  ): Promise<TransferItemResult | null> {
+    const { companyId } = actor;
+    const to = input.toWarehouseId;
+    return this.tenantTx(companyId, async (tx) => {
+      // The lock status transitions take, so a transfer can't race one.
+      const locked = await tx.$queryRaw<
+        { status: string; warehouse_id: string | null; order_number: bigint }[]
+      >`
+        SELECT status, warehouse_id, order_number
+          FROM public.orders
+         WHERE id = ${orderId}::uuid AND company_id = ${companyId}::uuid
+         FOR UPDATE`;
+      const order = locked[0];
+      if (order === undefined) return null;
+      const item = await tx.orderItem.findFirst({
+        where: { id: orderItemId, orderId, companyId },
+        select: {
+          id: true,
+          variantId: true,
+          quantity: true,
+          nameSnapshot: true,
+          warehouseId: true,
+          vendorUnitCostMinor: true,
+          variant: { select: { wholesaleCostMinor: true } },
+        },
+      });
+      if (item === null) return null;
+
+      const status = order.status as OrderStatus;
+      if (!canTransferItems(status, await this.wasShipped(tx, companyId, orderId))) {
+        throw new TransferNotAllowedError();
+      }
+      const from = effectiveWarehouseOf(item, order.warehouse_id);
+      if (from === to) throw new SameVendorTransferError();
+      await this.assertWarehouse(tx, companyId, to, "toWarehouseId");
+      const vendorIds = await this.vendorWarehouseIds(
+        tx,
+        companyId,
+        from === null ? [to] : [from, to],
+      );
+      const unitCost = input.unitCostMinor ?? null;
+      if (vendorIds.has(to) && unitCost === null) throw new TransferPriceRequiredError();
+      const toUnitCost = vendorIds.has(to) ? unitCost : null;
+      const oldCost = item.vendorUnitCostMinor ?? item.variant.wholesaleCostMinor;
+      const fromUnitCost =
+        from !== null && vendorIds.has(from) && oldCost !== null ? Number(oldCost) : null;
+
+      await this.moveReservation(tx, actor, orderId, item, from, to);
+      await tx.orderItem.updateMany({
+        where: { id: item.id, companyId },
+        data: stampForUpdate(actor, {
+          warehouseId: to,
+          vendorUnitCostMinor: toUnitCost === null ? null : BigInt(toUnitCost),
+        }) as Prisma.OrderItemUncheckedUpdateManyInput,
+      });
+
+      // The old vendor keeps the order only while they still have a line on it.
+      if (from !== null) {
+        const left = await tx.orderItem.count({
+          where: { orderId, companyId, warehouseId: from },
+        });
+        if (left === 0) {
+          await tx.orderVendorGroup.deleteMany({
+            where: { orderId, companyId, warehouseId: from },
+          });
+        }
+      }
+      // A vendor who had already finished their part has something new to do.
+      await tx.orderVendorGroup.updateMany({
+        where: { orderId, companyId, warehouseId: to },
+        data: stampForUpdate(actor, {
+          status: "new",
+        }) as Prisma.OrderVendorGroupUncheckedUpdateManyInput,
+      });
+      await this.materializeVendorGroups(tx, actor, orderId);
+
+      const names = await tx.warehouse.findMany({
+        where: { id: { in: from === null ? [to] : [from, to] }, companyId },
+        select: { id: true, name: true },
+      });
+      const nameOf = (id: string | null): string | null =>
+        names.find((w) => w.id === id)?.name ?? null;
+      const egp = (minor: number | null): string =>
+        minor === null ? "—" : (minor / 100).toFixed(2);
+      const reason = input.reason?.trim() ?? "";
+      await this.addActivity(tx, actor, orderId, {
+        kind: "vendor_transferred",
+        fromValue: nameOf(from),
+        toValue: nameOf(to),
+        note: [
+          item.nameSnapshot,
+          ...(fromUnitCost === null && toUnitCost === null
+            ? []
+            : [`سعر الجملة: ${egp(fromUnitCost)} ← ${egp(toUnitCost)}`]),
+          ...(reason === "" ? [] : [reason]),
+        ]
+          .join("\n")
+          .slice(0, 2000),
+      });
+      return {
+        fromWarehouseId: from,
+        toWarehouseId: to,
+        fromUnitCostMinor: fromUnitCost,
+        toUnitCostMinor: toUnitCost,
+        orderNumber: Number(order.order_number),
+        notifyVendors: shouldNotifyVendorsOfTransfer(status),
+      };
+    });
+  }
+
+  /**
+   * Move the stock held for one line. Nothing to do when the order holds none
+   * (not processing yet, or stock tracking off). The target is never checked
+   * for availability: a transfer is allowed to a vendor who has never stocked
+   * the product, and staff decided it knowing that.
+   */
+  private async moveReservation(
+    tx: Tx,
+    actor: WriteActor,
+    orderId: string,
+    item: { readonly variantId: string; readonly quantity: bigint },
+    from: string | null,
+    to: string,
+  ): Promise<void> {
+    // Two lines of the same product and quantity hold interchangeable rows.
+    const held = await tx.stockReservation.findFirst({
+      where: {
+        orderId,
+        companyId: actor.companyId,
+        status: "active",
+        variantId: item.variantId,
+        quantity: item.quantity,
+        ...(from === null ? {} : { warehouseId: from }),
+      },
+      select: { id: true, warehouseId: true },
+    });
+    if (held === null || held.warehouseId === to) return;
+    // Always lock in the same order, so two opposite transfers can't deadlock.
+    const levels = new Map<string, { id: string; onHand: number; committed: number }>();
+    for (const warehouseId of [held.warehouseId, to].sort()) {
+      levels.set(warehouseId, await this.lockLevel(tx, actor, warehouseId, item.variantId));
+    }
+    const source = levels.get(held.warehouseId)!;
+    const quantity = Number(item.quantity);
+    await tx.inventoryStock.updateMany({
+      where: { id: source.id },
+      data: stampForUpdate(actor, {
+        committed: { increment: BigInt(-Math.min(quantity, source.committed)) },
+      }) as Prisma.InventoryStockUncheckedUpdateManyInput,
+    });
+    await tx.inventoryStock.updateMany({
+      where: { id: levels.get(to)!.id },
+      data: stampForUpdate(actor, {
+        committed: { increment: item.quantity },
+      }) as Prisma.InventoryStockUncheckedUpdateManyInput,
+    });
+    await tx.stockReservation.updateMany({
+      where: { id: held.id },
+      data: stampForUpdate(actor, {
+        status: "released",
+        releasedAt: new Date(),
+      }) as Prisma.StockReservationUncheckedUpdateManyInput,
+    });
+    await tx.stockReservation.create({
+      data: stampForCreate(actor, {
+        warehouseId: to,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        orderId,
+        status: "active",
+      }) as Prisma.StockReservationUncheckedCreateInput,
+    });
+  }
+
+  /** Whether the order ever left the shelf — `postponed` alone doesn't say. */
+  private async wasShipped(tx: Tx, companyId: string, orderId: string): Promise<boolean> {
+    const shipped = await tx.orderActivity.findFirst({
+      where: { orderId, companyId, kind: "status_changed", toValue: "shipped" },
+      select: { id: true },
+    });
+    return shipped !== null;
+  }
+
+  /** Which of `ids` belong to a vendor (mapped in the storefront, or ever joined). */
+  private async vendorWarehouseIds(
+    tx: Tx,
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await tx.warehouse.findMany({
+      where: {
+        id: { in: [...ids] },
+        companyId,
+        OR: [{ vendorMappings: { some: {} } }, { vendorMembers: { some: {} } }],
+      },
+      select: { id: true },
+    });
+    return new Set(rows.map((w) => w.id));
+  }
+
   // ---- Vendor payouts — accruals and reversals ------------------------------
 
   /**
@@ -966,6 +1283,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
         nameSnapshot: true,
         quantity: true,
         warehouseId: true,
+        vendorUnitCostMinor: true,
         variant: { select: { wholesaleCostMinor: true } },
       },
     });
@@ -977,26 +1295,22 @@ export class OrdersRepository implements OrdersRepositoryPort {
       ),
     ];
     if (candidates.length === 0) return;
-    const vendorWarehouses = await tx.warehouse.findMany({
-      where: {
-        id: { in: candidates },
-        companyId: actor.companyId,
-        OR: [{ vendorMappings: { some: {} } }, { vendorMembers: { some: {} } }],
-      },
-      select: { id: true },
-    });
+    const vendorWarehouseIds = await this.vendorWarehouseIds(tx, actor.companyId, candidates);
     const accruals = buildVendorAccruals(
-      items.map((item) => ({
-        id: item.id,
-        variantId: item.variantId,
-        nameSnapshot: item.nameSnapshot,
-        quantity: Number(item.quantity),
-        warehouseId: item.warehouseId,
-        wholesaleCostMinor:
-          item.variant.wholesaleCostMinor === null ? null : Number(item.variant.wholesaleCostMinor),
-      })),
+      items.map((item) => {
+        // A line moved to another vendor carries that vendor's own price.
+        const cost = item.vendorUnitCostMinor ?? item.variant.wholesaleCostMinor;
+        return {
+          id: item.id,
+          variantId: item.variantId,
+          nameSnapshot: item.nameSnapshot,
+          quantity: Number(item.quantity),
+          warehouseId: item.warehouseId,
+          wholesaleCostMinor: cost === null ? null : Number(cost),
+        };
+      }),
       orderWarehouseId,
-      new Set(vendorWarehouses.map((w) => w.id)),
+      vendorWarehouseIds,
     );
     if (accruals.length === 0) return;
     await tx.vendorLedgerEntry.createMany({
@@ -1104,6 +1418,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
             variantId: true,
             nameSnapshot: true,
             quantity: true,
+            vendorUnitCostMinor: true,
             // No `price`: a vendor sees their wholesale price, never the store's.
           },
         }),
@@ -1199,7 +1514,13 @@ export class OrdersRepository implements OrdersRepositoryPort {
             warehouseId: group.warehouseId,
           },
           // No `price`: this view goes back to the vendor (wholesale only).
-          select: { id: true, variantId: true, nameSnapshot: true, quantity: true },
+          select: {
+            id: true,
+            variantId: true,
+            nameSnapshot: true,
+            quantity: true,
+            vendorUnitCostMinor: true,
+          },
         }),
       ]);
       const imageByVariant = await this.productImagesByVariant(

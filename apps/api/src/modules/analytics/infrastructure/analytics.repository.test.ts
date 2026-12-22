@@ -428,7 +428,9 @@ describe("AnalyticsRepository — profitability", () => {
     await repo.getProfitabilitySeries(COMPANY, WINDOW, "day");
     const { sql } = bucketsSql(queryRaw);
     expect(sql).toContain("v.needs_pricing");
-    expect(sql).toContain("pv.wholesale_cost_minor IS NULL");
+    expect(sql).toContain("COALESCE(oi.vendor_unit_cost_minor, pv.wholesale_cost_minor) IS NULL");
+    // A manual order's vendor sits on the order, not on its lines.
+    expect(sql).toContain("COALESCE(oi.warehouse_id, r.warehouse_id)");
     // A reversed order is no longer one to price.
     expect(sql).toContain("undone_at IS NULL");
   });
