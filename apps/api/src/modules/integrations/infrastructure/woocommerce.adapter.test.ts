@@ -499,3 +499,26 @@ describe("WooCommerceAdapter.parseProduct", () => {
     expect(adapter.parseProduct(baseProduct()).imageUrl).toBeUndefined();
   });
 });
+
+describe("WooCommerceAdapter.isDeletedResource", () => {
+  const adapter = new WooCommerceAdapter();
+  const gone = (code: string, status = 404) => ({ code, message: "Invalid ID.", data: { status } });
+
+  it.each(["woocommerce_rest_shop_order_invalid_id", "woocommerce_rest_product_invalid_id"])(
+    "recognises %s",
+    (code) => {
+      expect(adapter.isDeletedResource(gone(code))).toBe(true);
+    },
+  );
+
+  it.each([
+    ["a real order", { id: 5, status: "processing" }],
+    ["a permission error", gone("woocommerce_rest_cannot_view", 401)],
+    ["an invalid-id code that is not a 404", gone("woocommerce_rest_product_invalid_id", 400)],
+    ["a payload that has an id", { id: 5, ...gone("woocommerce_rest_product_invalid_id") }],
+    ["an empty body", {}],
+    ["null", null],
+  ])("does not swallow %s", (_label, raw) => {
+    expect(adapter.isDeletedResource(raw)).toBe(false);
+  });
+});

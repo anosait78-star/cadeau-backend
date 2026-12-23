@@ -139,6 +139,25 @@ const PRODUCT_PAYLOAD = {
   stockQuantity: 10,
 };
 
+describe("StorefrontIngestionService deleted-resource deliveries (2026-12-23)", () => {
+  // Orders permanently deleted on the store made WooCommerce send its own 404
+  // body; six refusals in a row auto-disabled the whole `order.updated` hook.
+  it.each(["ingestOrder", "ingestProduct"] as const)(
+    "%s acknowledges a deleted resource without parsing or recording it",
+    async (method) => {
+      const h = makeHarness();
+      h.adapter.isDeletedResource = vi.fn().mockReturnValue(true);
+
+      const result = await h.service[method](CONNECTION, { code: "gone" });
+
+      expect(result).toEqual({ entityId: null, status: "ignored" });
+      expect(h.adapter.parseOrder).not.toHaveBeenCalled();
+      expect(h.adapter.parseProduct).not.toHaveBeenCalled();
+      expect(h.inbox.enqueue).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("StorefrontIngestionService.ingestOrder", () => {
   let h: ReturnType<typeof makeHarness>;
   beforeEach(() => {

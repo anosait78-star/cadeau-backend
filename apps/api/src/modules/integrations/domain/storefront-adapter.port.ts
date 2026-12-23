@@ -175,6 +175,12 @@ export interface NormalizedProduct {
 export interface StorefrontAdapterPort {
   parseOrder(raw: unknown): NormalizedOrder;
   parseProduct(raw: unknown): NormalizedProduct;
+  /**
+   * Whether this delivery carries no resource at all because the platform
+   * deleted it before the webhook was sent. Such a delivery is acknowledged
+   * and ignored. Omitted by platforms that never send one.
+   */
+  isDeletedResource?(raw: unknown): boolean;
 }
 
 /**

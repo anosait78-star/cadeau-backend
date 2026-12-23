@@ -169,6 +169,11 @@ side has been touched.
   place. No automatic retry worker ships in v1 (contrast
   `shipping_webhook_events`) — a `failed` row is re-run manually via the
   reprocess route.
+- **Deleted resources (2026-12-23):** WooCommerce delivers its own REST 404
+  body (`woocommerce_rest_*_invalid_id`, no `id`) for an order or product that
+  was permanently deleted before the webhook went out. Both ingestion routes
+  answer `200` with `{ entityId: null, status: "ignored" }` and record nothing;
+  an error response would count towards WooCommerce disabling the webhook.
 - **No duplicated business logic (D4):** the module's own code is limited to
   connection/key management, inbox bookkeeping, and payload→command mapping
   (`StorefrontAdapterPort`/`GenericJsonAdapter`, D8). Every actual write goes

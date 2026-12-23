@@ -57,9 +57,13 @@ import {
 
 /** What an ingestion route returns for one event. */
 export interface IngestResult {
-  readonly entityId: string;
-  readonly status: "created" | "updated" | "duplicate";
+  /** `null` only when `status` is `ignored`: nothing was touched. */
+  readonly entityId: string | null;
+  readonly status: "created" | "updated" | "duplicate" | "ignored";
 }
+
+/** A delivery about a resource the storefront has already deleted. */
+const IGNORED: IngestResult = { entityId: null, status: "ignored" };
 
 /** What the vendor auto-registration route returns. */
 export interface VendorSyncResult {
@@ -114,7 +118,9 @@ export class StorefrontIngestionService {
     raw: unknown,
     webhookTopic?: string,
   ): Promise<IngestResult> {
-    const normalized = this.adapters.resolve(connection.platform).parseOrder(raw);
+    const adapter = this.adapters.resolve(connection.platform);
+    if (adapter.isDeletedResource?.(raw) === true) return IGNORED;
+    const normalized = adapter.parseOrder(raw);
     this.assertOrderShape(normalized);
     return this.ingest(
       connection,
@@ -132,7 +138,9 @@ export class StorefrontIngestionService {
     connection: ResolvedStorefrontConnection,
     raw: unknown,
   ): Promise<IngestResult> {
-    const normalized = this.adapters.resolve(connection.platform).parseProduct(raw);
+    const adapter = this.adapters.resolve(connection.platform);
+    if (adapter.isDeletedResource?.(raw) === true) return IGNORED;
+    const normalized = adapter.parseProduct(raw);
     this.assertProductShape(normalized);
     return this.ingest(
       connection,

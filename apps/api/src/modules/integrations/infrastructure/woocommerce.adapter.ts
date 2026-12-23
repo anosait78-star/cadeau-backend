@@ -69,6 +69,23 @@ const E164 = /^\+[1-9]\d{7,14}$/;
  */
 @Injectable()
 export class WooCommerceAdapter implements StorefrontAdapterPort {
+  /**
+   * WooCommerce builds a webhook's body when it delivers it, so an order or
+   * product permanently deleted in between arrives as its own REST 404
+   * (`woocommerce_rest_shop_order_invalid_id`) with no id. Refusing those
+   * counted as delivery failures and auto-disabled the whole `order.updated`
+   * webhook on 2026-12-21. Only that exact shape matches: any other error
+   * body must still fail loudly.
+   */
+  isDeletedResource(raw: unknown): boolean {
+    if (typeof raw !== "object" || raw === null) return false;
+    const body = raw as JsonRecord;
+    const { id, code, data } = body;
+    if (id !== undefined || typeof code !== "string") return false;
+    if (!/^woocommerce_rest_\w+_invalid_id$/.test(code)) return false;
+    return typeof data === "object" && data !== null && (data as JsonRecord)["status"] === 404;
+  }
+
   parseOrder(raw: unknown): NormalizedOrder {
     const order = this.asRecord(raw, "WooCommerce order");
     const externalId = this.requireExternalId(order, "WooCommerce order");

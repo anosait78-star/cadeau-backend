@@ -334,11 +334,11 @@ export class IngestProductDto {
 }
 
 export class IngestResultDto {
-  @ApiProperty({ format: "uuid" })
-  entityId!: string;
+  @ApiProperty({ type: String, format: "uuid", nullable: true })
+  entityId!: string | null;
 
-  @ApiProperty({ enum: ["created", "updated", "duplicate"] })
-  status!: "created" | "updated" | "duplicate";
+  @ApiProperty({ enum: ["created", "updated", "duplicate", "ignored"] })
+  status!: "created" | "updated" | "duplicate" | "ignored";
 
   static from(result: IngestResult): IngestResultDto {
     const dto = new IngestResultDto();
