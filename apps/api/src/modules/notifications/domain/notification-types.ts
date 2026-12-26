@@ -13,6 +13,11 @@ export const NOTIFICATION_TYPES = [
   "order.status_changed",
   "payment.collected",
   /**
+   * 2026-12-26 — the storefront cancelled an order that has money recorded on
+   * it; the order was kept and someone has to decide.
+   */
+  "order.storefront_cancel_held",
+  /**
    * Vendor Accounts, Phase 5: sent to a vendor's own account when the Parent
    * Order they have items in enters "processing" — one per vendor, carrying
    * only that vendor's own ids, never the full order or other vendors' data.

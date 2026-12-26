@@ -244,6 +244,31 @@ describe("buildOrderDetailSections", () => {
     }
   });
 
+  it("words a held store cancellation instead of showing its raw kind", () => {
+    const sections = buildOrderDetailSections({
+      detail: ORDER_DETAIL,
+      activity: [
+        {
+          id: "a1",
+          kind: "storefront_cancel_held",
+          fromValue: null,
+          toValue: null,
+          note: null,
+          actorId: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      vendorGroups: [],
+      t,
+      locale: "en",
+      companyId: "co1",
+      onNotify: () => {},
+      onPatch: () => {},
+    });
+    render(<div>{sections.find((s) => s.key === "activities")?.content}</div>);
+    expect(screen.getByText("orders.activity.storefrontCancelHeld")).toBeInTheDocument();
+  });
+
   it("shows where the order came from, and nothing when nobody said", () => {
     const build = (detail: OrderDetail) =>
       buildOrderDetailSections({

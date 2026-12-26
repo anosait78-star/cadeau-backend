@@ -194,6 +194,14 @@ export interface OrdersRepositoryPort {
    */
   ensureStorefrontCancelReasonId(companyId: string): Promise<string>;
 
+  /**
+   * Note on the order's timeline that the storefront cancelled it but the
+   * order was kept because money is recorded on it. Once per order: `false`
+   * means it was already noted (the storefront re-sends the same status on
+   * every later edit), so the caller must not alert staff again.
+   */
+  recordStorefrontCancelHeld(actor: WriteActor, orderId: string): Promise<boolean>;
+
   /** Transition status, applying the stock side effect + KPI recompute. */
   transition(
     actor: WriteActor,

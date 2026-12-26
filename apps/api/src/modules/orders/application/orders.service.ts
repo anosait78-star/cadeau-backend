@@ -359,6 +359,29 @@ export class OrdersService {
         reason: `Cancelling is not a legal transition from "${current.status}".`,
       };
     }
+    // The shop's own payment state is not the whole story: a bank transfer is
+    // recorded here, never there, so the shop times the order out as "unpaid"
+    // an hour later. Order 305 (2026-12-25) was cancelled that way with its
+    // full price collected. Money on the order means a person decides.
+    if (current.collectedAmount > 0) {
+      const first = await this.repo.recordStorefrontCancelHeld(
+        { companyId, actorId: principal.userId },
+        id,
+      );
+      if (first) {
+        await this.events.publish({
+          type: "order.storefront_cancel_held",
+          companyId,
+          actorId: eventActorId(principal),
+          occurredAt: this.clock.now(),
+          payload: { orderId: id, collectedMinor: current.collectedAmount },
+        });
+      }
+      return {
+        status: "skipped",
+        reason: "The order has a collected payment; left for staff to review.",
+      };
+    }
     const reasonId = await this.repo.ensureStorefrontCancelReasonId(companyId);
     await this.transition(principal, id, {
       toStatus: "cancelled",

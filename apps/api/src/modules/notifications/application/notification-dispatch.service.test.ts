@@ -373,6 +373,46 @@ describe("NotificationDispatchService", () => {
     });
   });
 
+  describe("order.storefront_cancel_held", () => {
+    const held = (): DomainEvent<"order.storefront_cancel_held"> => ({
+      type: "order.storefront_cancel_held",
+      companyId: COMPANY,
+      actorId: null,
+      occurredAt: 1_700_000_000_000,
+      payload: { orderId: ORDER, collectedMinor: 222_700 },
+    });
+
+    it("tells the owners/managers and the assignee, once each, and never the customer", async () => {
+      const h = makeHarness();
+      h.orderFacts.listNewOrderRecipients.mockResolvedValueOnce([OWNER, ASSIGNEE]);
+      h.service.onModuleInit();
+      await h.handlers.get("order.storefront_cancel_held")?.(held());
+      expect(h.repo.create.mock.calls.map((c) => c[1] as string)).toEqual([OWNER, ASSIGNEE]);
+      expect(h.repo.create).toHaveBeenCalledWith(
+        COMPANY,
+        OWNER,
+        expect.objectContaining({
+          type: "order.storefront_cancel_held",
+          payload: {
+            orderId: ORDER,
+            orderNumber: 42,
+            customerName: CUSTOMER_NAME,
+            amountMinor: 222_700,
+          },
+        }),
+      );
+      expect(h.customerMessaging.send).not.toHaveBeenCalled();
+    });
+
+    it("is a no-op when the order is gone", async () => {
+      const h = makeHarness();
+      h.orderFacts.findById.mockResolvedValueOnce(null);
+      h.service.onModuleInit();
+      await h.handlers.get("order.storefront_cancel_held")?.(held());
+      expect(h.repo.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe("order_item.vendor_transferred", () => {
     const transferred = (
       notifyVendors: boolean,

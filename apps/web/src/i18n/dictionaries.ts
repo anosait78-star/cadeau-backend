@@ -1274,6 +1274,7 @@ export const en = {
   "notifications.preferences.link": "Preferences",
   "notifications.type.order.status_changed": "Order status",
   "notifications.type.payment.collected": "Payment collected",
+  "notifications.type.order.storefront_cancel_held": "Store cancelled a paid order",
   "notifications.type.order_vendor_group.assigned": "New vendor order assigned",
   "notifications.type.order_vendor_group.unassigned": "Product removed from a vendor order",
   "notifications.type.order.created": "New order",
@@ -1419,6 +1420,11 @@ export const en = {
   "orders.transfer.activity": "Moved to another vendor",
   "orders.transfer.activityFrom": "From:",
   "orders.transfer.activityTo": "To:",
+  "orders.activity.storefrontCancelHeld":
+    "The store cancelled this order; it was kept because a payment is recorded on it",
+  "notifications.content.storefrontCancelHeld.title": "Store cancelled a paid order",
+  "notifications.content.storefrontCancelHeld.body":
+    "The store cancelled order #{{orderNumber}} ({{customerName}}), which has {{amount}} collected. We did not cancel it here — please review.",
   "notifications.content.vendorGroupUnassigned.title": "Product removed from an order",
   "notifications.content.vendorGroupUnassigned.body":
     "A product was moved off you in order #{{orderNumber}}. Check the order before preparing it.",
@@ -2867,6 +2873,7 @@ export const ar: Record<TranslationKey, string> = {
   "notifications.preferences.link": "التفضيلات",
   "notifications.type.order.status_changed": "حالة الطلب",
   "notifications.type.payment.collected": "تحصيل الدفع",
+  "notifications.type.order.storefront_cancel_held": "المتجر ألغى طلب مدفوع",
   "notifications.type.order_vendor_group.assigned": "طلب تاجر جديد",
   "notifications.type.order_vendor_group.unassigned": "سحب منتج من طلب تاجر",
   "notifications.type.order.created": "طلب جديد",
@@ -3005,6 +3012,10 @@ export const ar: Record<TranslationKey, string> = {
   "orders.transfer.activity": "تحويل لتاجر آخر",
   "orders.transfer.activityFrom": "من:",
   "orders.transfer.activityTo": "إلى:",
+  "orders.activity.storefrontCancelHeld": "المتجر ألغى الطلب، ولم نلغِه هنا لأن عليه تحصيل مسجّل",
+  "notifications.content.storefrontCancelHeld.title": "المتجر ألغى طلب مدفوع",
+  "notifications.content.storefrontCancelHeld.body":
+    "المتجر ألغى طلب رقم {{orderNumber}} ({{customerName}}) وعليه {{amount}} محصّلة. لم نلغِه هنا — راجعه.",
   "notifications.content.vendorGroupUnassigned.title": "تم سحب منتج من طلب",
   "notifications.content.vendorGroupUnassigned.body":
     "تم سحب منتج منك في الطلب #{{orderNumber}}، راجع الطلب قبل التجهيز.",

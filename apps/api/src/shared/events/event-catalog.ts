@@ -183,6 +183,15 @@ export interface EventPayloads {
     readonly assigneeId: string | null;
   };
   /**
+   * The storefront cancelled an order that has collected money here, so it was
+   * left as it is for staff to decide (2026-12-26). Published once per order.
+   */
+  "order.storefront_cancel_held": {
+    readonly orderId: string;
+    /** What is recorded as collected, in integer minor units. */
+    readonly collectedMinor: number;
+  };
+  /**
    * An order-vendor-group's status changed (Vendor Accounts, Phase 3). Ids
    * only, no PII. Emitted for both movers: a vendor advancing their own group
    * forward (`override: false`) and a company manager correcting one in either

@@ -6,6 +6,8 @@ export type NotificationType =
   | "order.created"
   | "order.status_changed"
   | "payment.collected"
+  /** The store cancelled an order that has money recorded on it; it was kept. */
+  | "order.storefront_cancel_held"
   /** Vendor Accounts, Phase 5 — sent to a vendor when their group is assigned. */
   | "order_vendor_group.assigned"
   /** 2026-12-23 — sent to a vendor when a product is moved off them. */

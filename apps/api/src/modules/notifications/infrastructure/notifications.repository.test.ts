@@ -136,6 +136,7 @@ describe("NotificationsRepository — preferences", () => {
       { type: "order.created", inAppEnabled: true, webPushEnabled: true },
       { type: "order.status_changed", inAppEnabled: true, webPushEnabled: true },
       { type: "payment.collected", inAppEnabled: true, webPushEnabled: true },
+      { type: "order.storefront_cancel_held", inAppEnabled: true, webPushEnabled: true },
       { type: "order_vendor_group.assigned", inAppEnabled: true, webPushEnabled: true },
       { type: "order_vendor_group.unassigned", inAppEnabled: true, webPushEnabled: true },
       { type: "message.received", inAppEnabled: true, webPushEnabled: true },

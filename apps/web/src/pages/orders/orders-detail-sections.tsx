@@ -1259,6 +1259,10 @@ function ActivitySection({
           <div className="flex min-w-0 flex-1 items-center justify-between gap-3 pb-4">
             {a.kind === "vendor_transferred" ? (
               <TransferActivity activity={a} t={t} />
+            ) : a.kind === "storefront_cancel_held" ? (
+              <span className="min-w-0 font-medium text-foreground">
+                {t("orders.activity.storefrontCancelHeld")}
+              </span>
             ) : (
               <span className="min-w-0 truncate font-medium text-foreground">
                 {a.kind}

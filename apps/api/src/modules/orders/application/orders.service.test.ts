@@ -114,6 +114,7 @@ function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
     transition: vi.fn().mockResolvedValue(change),
     monthlyNumbers: vi.fn().mockResolvedValue([]),
     ensureStorefrontCancelReasonId: vi.fn().mockResolvedValue(CANCEL_REASON),
+    recordStorefrontCancelHeld: vi.fn().mockResolvedValue(true),
     assign: vi.fn().mockResolvedValue(order({ assigneeId: USER })),
     bulkTransition: vi
       .fn()
@@ -559,6 +560,47 @@ describe("OrdersService", () => {
       await expect(h.service.cancelForStorefront(principal(), ORDER)).rejects.toBeInstanceOf(
         AppException,
       );
+    });
+
+    describe("when money is recorded on the order (order 305, 2026-12-25)", () => {
+      const paid = (extra = {}) =>
+        order({ status: "processing", collectedAmount: 222700, paymentStatus: "paid", ...extra });
+
+      it.each([222700, 100])("keeps the order and alerts staff (collected %i)", async (amount) => {
+        h.repo.findById.mockResolvedValueOnce(paid({ collectedAmount: amount }));
+        await expect(h.service.cancelForStorefront(principal(), ORDER)).resolves.toEqual({
+          status: "skipped",
+          reason: "The order has a collected payment; left for staff to review.",
+        });
+        expect(h.repo.transition).not.toHaveBeenCalled();
+        expect(h.repo.recordStorefrontCancelHeld).toHaveBeenCalledWith(
+          expect.objectContaining({ companyId: COMPANY }),
+          ORDER,
+        );
+        expect(h.events.publish).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            type: "order.storefront_cancel_held",
+            companyId: COMPANY,
+            payload: { orderId: ORDER, collectedMinor: amount },
+          }),
+        );
+      });
+
+      it("does not alert again when the store repeats the same cancellation", async () => {
+        h.repo.findById.mockResolvedValueOnce(paid());
+        h.repo.recordStorefrontCancelHeld.mockResolvedValueOnce(false);
+        await expect(h.service.cancelForStorefront(principal(), ORDER)).resolves.toMatchObject({
+          status: "skipped",
+        });
+        expect(h.events.publish).not.toHaveBeenCalled();
+      });
+
+      it("raises no alert for an order that could not be cancelled anyway", async () => {
+        h.repo.findById.mockResolvedValueOnce(paid({ status: "shipped" }));
+        await h.service.cancelForStorefront(principal(), ORDER);
+        expect(h.repo.recordStorefrontCancelHeld).not.toHaveBeenCalled();
+        expect(h.events.publish).not.toHaveBeenCalled();
+      });
     });
 
     it("reports skipped when the order doesn't exist", async () => {

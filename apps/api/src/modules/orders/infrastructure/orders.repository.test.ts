@@ -212,6 +212,26 @@ describe("orderSource (who entered the order)", () => {
   });
 });
 
+describe("OrdersRepository — recordStorefrontCancelHeld", () => {
+  const actor = { companyId: COMPANY, actorId: "u1" };
+
+  it("writes one activity under the order lock and says it was the first", async () => {
+    const { repo, models, queryRaw } = makeRepo();
+    expect(await repo.recordStorefrontCancelHeld(actor, "o1")).toBe(true);
+    expect(queryRaw.mock.calls.some(([sql]) => sql.join(" ").includes("FOR UPDATE"))).toBe(true);
+    expect(models.orderActivity.create).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ orderId: "o1", kind: "storefront_cancel_held" }),
+    });
+  });
+
+  it("writes nothing when it is already recorded", async () => {
+    const { repo, models } = makeRepo();
+    models.orderActivity.findFirst.mockResolvedValueOnce({ id: "a1" });
+    expect(await repo.recordStorefrontCancelHeld(actor, "o1")).toBe(false);
+    expect(models.orderActivity.create).not.toHaveBeenCalled();
+  });
+});
+
 describe("OrdersRepository — creatorNames", () => {
   it("names each member by full name, falling back to email, in one tenant read", async () => {
     const { repo, models } = makeRepo();

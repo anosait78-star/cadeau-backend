@@ -99,6 +99,9 @@ export class NotificationDispatchService implements OnModuleInit, OnModuleDestro
       this.events.subscribe("order.created", (event) => this.onOrderCreated(event)),
       this.events.subscribe("order.status_changed", (event) => this.onOrderStatusChanged(event)),
       this.events.subscribe("payment.collected", (event) => this.onPaymentCollected(event)),
+      this.events.subscribe("order.storefront_cancel_held", (event) =>
+        this.onStorefrontCancelHeld(event),
+      ),
       this.events.subscribe("order_item.vendor_transferred", (event) =>
         this.onItemTransferred(event),
       ),
@@ -211,12 +214,7 @@ export class NotificationDispatchService implements OnModuleInit, OnModuleDestro
     const order = await this.orderFacts.findById(event.companyId, event.payload.orderId);
     if (order === null) return;
 
-    const recipients = new Set(
-      await this.orderFacts.listNewOrderRecipients(event.companyId, event.actorId),
-    );
-    if (order.assigneeId !== null && order.assigneeId !== event.actorId) {
-      recipients.add(order.assigneeId);
-    }
+    const recipients = await this.managersAndAssignee(event, order.assigneeId);
 
     const payload = {
       orderId: event.payload.orderId,
@@ -375,6 +373,44 @@ export class NotificationDispatchService implements OnModuleInit, OnModuleDestro
       body: "وصلتك رسالة جديدة من الفريق.",
       payload,
     });
+  }
+
+  /**
+   * The shop cancelled an order that has money recorded on it, and it was
+   * kept. Goes to the managers as well as the assignee: it needs a decision
+   * about a paid order, not just an update for whoever is handling it.
+   */
+  private async onStorefrontCancelHeld(
+    event: DomainEvent<"order.storefront_cancel_held">,
+  ): Promise<void> {
+    const order = await this.orderFacts.findById(event.companyId, event.payload.orderId);
+    if (order === null) return;
+    const { orderId, collectedMinor } = event.payload;
+    for (const recipient of await this.managersAndAssignee(event, order.assigneeId)) {
+      await this.dispatch(event.companyId, recipient, {
+        type: "order.storefront_cancel_held",
+        title: "المتجر ألغى طلب مدفوع",
+        body: `المتجر ألغى طلب رقم ${order.orderNumber} (${order.customerName}) وعليه ${formatMinor(collectedMinor)} محصّلة. لم نلغِه هنا — راجعه.`,
+        payload: {
+          orderId,
+          orderNumber: Number(order.orderNumber),
+          customerName: order.customerName,
+          amountMinor: collectedMinor,
+        },
+      });
+    }
+  }
+
+  /** Owners, `orders.manage` holders and the assignee, once each, minus the actor. */
+  private async managersAndAssignee(
+    event: { readonly companyId: string; readonly actorId: string | null },
+    assigneeId: string | null,
+  ): Promise<ReadonlySet<string>> {
+    const recipients = new Set(
+      await this.orderFacts.listNewOrderRecipients(event.companyId, event.actorId),
+    );
+    if (assigneeId !== null && assigneeId !== event.actorId) recipients.add(assigneeId);
+    return recipients;
   }
 
   /**

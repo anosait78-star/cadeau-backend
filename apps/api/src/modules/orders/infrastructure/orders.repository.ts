@@ -555,6 +555,25 @@ export class OrdersRepository implements OrdersRepositoryPort {
     return row.id;
   }
 
+  /** {@link OrdersRepositoryPort.recordStorefrontCancelHeld} */
+  async recordStorefrontCancelHeld(actor: WriteActor, orderId: string): Promise<boolean> {
+    const { companyId } = actor;
+    return this.tenantTx(companyId, async (tx) => {
+      // Locked so two deliveries of the same cancellation can't both be first.
+      await tx.$queryRaw`
+        SELECT id FROM public.orders
+         WHERE id = ${orderId}::uuid AND company_id = ${companyId}::uuid
+         FOR UPDATE`;
+      const noted = await tx.orderActivity.findFirst({
+        where: { orderId, companyId, kind: "storefront_cancel_held" },
+        select: { id: true },
+      });
+      if (noted !== null) return false;
+      await this.addActivity(tx, actor, orderId, { kind: "storefront_cancel_held" });
+      return true;
+    });
+  }
+
   async transition(
     actor: WriteActor,
     id: string,

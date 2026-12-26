@@ -30,6 +30,21 @@ function item(
 }
 
 describe("notificationText", () => {
+  it("says the store cancelled a paid order that was kept", () => {
+    const text = notificationText(
+      item("order.storefront_cancel_held", {
+        orderId: "o1",
+        orderNumber: 305,
+        customerName: "ليلى حسن",
+        amountMinor: 222_700,
+      }),
+      translator("ar"),
+      "ar",
+    );
+    expect(text.title).toBe("المتجر ألغى طلب مدفوع");
+    for (const part of ["305", "ليلى حسن", "2,227.00"]) expect(text.body).toContain(part);
+  });
+
   it("names the customer and the order on a new order, in Arabic", () => {
     const text = notificationText(
       item("order.created", {

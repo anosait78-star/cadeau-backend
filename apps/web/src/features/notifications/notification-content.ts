@@ -118,6 +118,18 @@ export function notificationText(
         }),
       };
     }
+    case "order.storefront_cancel_held": {
+      if (customerName === undefined || orderNumber === undefined) return stored;
+      if (payload.amountMinor === undefined) return stored;
+      return {
+        title: t("notifications.content.storefrontCancelHeld.title"),
+        body: t("notifications.content.storefrontCancelHeld.body", {
+          customerName,
+          orderNumber,
+          amount: formatMoney(payload.amountMinor, locale),
+        }),
+      };
+    }
     case "order_vendor_group.assigned": {
       // A vendor's notification deliberately carries no customer, only the
       // order number — so it never renders the buyer (Vendor Accounts, Phase 5).
