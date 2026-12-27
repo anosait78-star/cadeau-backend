@@ -3,6 +3,7 @@ import { systemClockProvider } from "../../shared/time/clock";
 import { StorefrontAdapterResolver } from "./application/storefront-adapter.resolver";
 import { StorefrontConnectionsService } from "./application/storefront-connections.service";
 import { StorefrontIngestionService } from "./application/storefront-ingestion.service";
+import { VendorProductAdopter } from "./application/vendor-product-adopter";
 import { VendorWarehouseMappingsService } from "./application/vendor-warehouse-mappings.service";
 import { STOREFRONT_ADAPTER_RESOLVER } from "./domain/storefront-adapter-resolver.port";
 import {
@@ -61,6 +62,7 @@ import { StorefrontIngestionController } from "./presentation/storefront-ingesti
     StorefrontConnectionsService,
     StorefrontIngestionService,
     VendorWarehouseMappingsService,
+    VendorProductAdopter,
     StorefrontApiKeyGuard,
     systemClockProvider,
     integrationsPrismaClientProvider,

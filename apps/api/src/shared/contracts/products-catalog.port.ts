@@ -52,6 +52,8 @@ export interface ProductsCatalogPort {
     id: string,
     data: CatalogProductInput,
   ): Promise<CatalogProduct>;
+  /** @throws when the product no longer exists in this tenant. */
+  listVariants(principal: RequestPrincipal, productId: string): Promise<readonly CatalogVariant[]>;
   createVariant(
     principal: RequestPrincipal,
     productId: string,

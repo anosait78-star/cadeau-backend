@@ -183,6 +183,11 @@ side has been touched.
 - **Coupons (2026-12-28):** `coupon_lines[]` is stored as `orders.coupons`
   `[{ code, discountMinor }]`, for staff to see. Line prices already have it
   taken off, so it never touches `discount` or `total`.
+- **A product follows its vendor (2026-12-28):** a re-sent product moves to its
+  current vendor's warehouse even when its sku changed (the rest of that update
+  is still skipped). Linking a vendor, by `POST /vendors` or by an admin, also
+  assigns the products that arrived earlier and have no warehouse at all.
+  Quantities, and a warehouse someone already chose, are never touched.
 - **No duplicated business logic (D4):** the module's own code is limited to
   connection/key management, inbox bookkeeping, and payload→command mapping
   (`StorefrontAdapterPort`/`GenericJsonAdapter`, D8). Every actual write goes

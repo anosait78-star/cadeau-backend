@@ -4,6 +4,7 @@ import type { StorefrontAuditPort } from "../domain/storefront-audit.port";
 import type { StorefrontConnectionsRepositoryPort } from "../domain/storefront-connections-repository.port";
 import { DuplicateVendorMappingError, WarehouseNotFoundError } from "../domain/storefront.errors";
 import type { VendorWarehouseMappingsRepositoryPort } from "../domain/vendor-warehouse-mappings-repository.port";
+import type { VendorProductAdopter } from "./vendor-product-adopter";
 import { VendorWarehouseMappingsService } from "./vendor-warehouse-mappings.service";
 
 const COMPANY = "co-1";
@@ -31,12 +32,14 @@ function makeHarness() {
     touchLastEventAt: vi.fn(),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const vendorProducts = { adopt: vi.fn().mockResolvedValue(undefined) };
   const service = new VendorWarehouseMappingsService(
     repo as unknown as VendorWarehouseMappingsRepositoryPort,
     connections as unknown as StorefrontConnectionsRepositoryPort,
     audit as unknown as StorefrontAuditPort,
+    vendorProducts as unknown as VendorProductAdopter,
   );
-  return { service, repo, connections, audit };
+  return { service, repo, connections, audit, vendorProducts };
 }
 
 describe("VendorWarehouseMappingsService.create", () => {
@@ -67,6 +70,10 @@ describe("VendorWarehouseMappingsService.create", () => {
     );
     expect(h.audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: "storefront_vendor_warehouse_mapping.created" }),
+    );
+    expect(h.vendorProducts.adopt).toHaveBeenCalledWith(
+      principal(),
+      expect.objectContaining({ externalVendorId: "1527", warehouseId: "wh-A" }),
     );
   });
 

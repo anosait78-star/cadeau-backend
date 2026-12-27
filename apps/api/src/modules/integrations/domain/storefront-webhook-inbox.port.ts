@@ -38,6 +38,19 @@ export interface StorefrontWebhookInboxPort {
   /** The raw payload of one event, for reprocessing. `null` if absent in this tenant. */
   getPayload(companyId: string, id: string): Promise<unknown | null>;
 
+  /**
+   * Replaces a stored payload with a later delivery of the same resource, so
+   * {@link listProductIdsByVendor} answers for who owns a product now.
+   */
+  replacePayload(companyId: string, id: string, payload: unknown): Promise<void>;
+
+  /** CRM products whose latest delivery named this storefront vendor as owner. */
+  listProductIdsByVendor(
+    companyId: string,
+    connectionId: string,
+    externalVendorId: string,
+  ): Promise<readonly string[]>;
+
   /** Increment `attemptCount` ahead of a manual reprocess attempt. */
   incrementAttempt(companyId: string, id: string): Promise<void>;
 

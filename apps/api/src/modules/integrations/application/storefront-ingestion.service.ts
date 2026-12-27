@@ -48,6 +48,7 @@ import {
   type VendorWarehouseMappingsRepositoryPort,
   type VendorMappingNameState,
 } from "../domain/vendor-warehouse-mappings-repository.port";
+import { VendorProductAdopter } from "./vendor-product-adopter";
 import { STOREFRONT_AUDIT, type StorefrontAuditPort } from "../domain/storefront-audit.port";
 import {
   DuplicateVendorMappingError,
@@ -102,6 +103,7 @@ export class StorefrontIngestionService {
     @Inject(VENDOR_WAREHOUSE_MAPPINGS_REPOSITORY)
     private readonly vendorWarehouses: VendorWarehouseMappingsRepositoryPort,
     @Inject(STOREFRONT_AUDIT) private readonly audit: StorefrontAuditPort,
+    private readonly vendorProducts: VendorProductAdopter,
   ) {}
 
   /**
@@ -165,7 +167,9 @@ export class StorefrontIngestionService {
    * The variant must be found by the sku *and* belong to the product this
    * storefront product was first synced as; anything else (the vendor changed
    * the sku, or it now points at another product) is recorded and left for a
-   * person rather than guessed at.
+   * person rather than guessed at — except who owns it, which does not depend
+   * on the sku: skipping that too left products with their old vendor
+   * (2026-12-28).
    */
   private async syncProductUpdate(
     connection: ResolvedStorefrontConnection,
@@ -183,6 +187,9 @@ export class StorefrontIngestionService {
         entityId: productId,
         changes: { sku: normalized.sku, externalProductId: normalized.externalId },
       });
+      for (const own of await this.products.listVariants(principal, productId)) {
+        await this.registerKnownVendorWarehouse(principal, connection, own.id, normalized);
+      }
       return;
     }
     const syncedName = await this.updateProductWithUniqueName(principal, productId, normalized);
@@ -233,6 +240,12 @@ export class StorefrontIngestionService {
       data.vendorName,
     );
     await this.recordVendorReceived(connection, data, warehouseId);
+    await this.vendorProducts.adopt(principal, {
+      companyId: connection.companyId,
+      connectionId: connection.connectionId,
+      externalVendorId: data.externalVendorId,
+      warehouseId,
+    });
     await this.connections.touchLastEventAt(connection.companyId, connection.connectionId);
     return {
       externalVendorId: data.externalVendorId,
@@ -381,6 +394,9 @@ export class StorefrontIngestionService {
       // (`syncProductUpdate`, 2026-12-09).
       if (event.status === "processed" && event.internalEntityId !== null) {
         if (syncUpdate !== undefined) {
+          if (eventType === "product") {
+            await this.inbox.replacePayload(connection.companyId, event.id, raw);
+          }
           await this.trySyncUpdate(connection, eventType, event.internalEntityId, syncUpdate);
         }
         return { entityId: event.internalEntityId, status: "duplicate" };

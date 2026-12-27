@@ -90,9 +90,10 @@ export class StorefrontWebhookInboxRepository implements StorefrontWebhookInboxP
         // phone fix recreated the order unpaid. A row that will be replayed
         // must hold the latest truth, not the first thing ever received.
         //
-        // A `processed` row is left exactly as it was: it is history at that
+        // A `processed` row is left as it was here: it is history at that
         // point (reprocess refuses it — `NotReprocessableError`), and a later
-        // `order.updated` for it goes through `syncOrderUpdate` instead.
+        // `order.updated` for it goes through `syncOrderUpdate` instead. A
+        // product's is refreshed by the caller, through `replacePayload`.
         const existing = await this.tenantTx(companyId, async (tx) => {
           const row = await tx.storefrontWebhookEvent.findFirst({
             where: { connectionId, eventType, externalId },
@@ -146,6 +147,46 @@ export class StorefrontWebhookInboxRepository implements StorefrontWebhookInboxP
         select: { payload: true },
       });
       return row === null ? null : row.payload;
+    });
+  }
+
+  async replacePayload(companyId: string, id: string, payload: unknown): Promise<void> {
+    await this.tenantTx(companyId, async (tx) => {
+      await tx.storefrontWebhookEvent.updateMany({
+        where: { id, companyId },
+        data: { payload: payload as Prisma.InputJsonValue },
+      });
+    });
+  }
+
+  async listProductIdsByVendor(
+    companyId: string,
+    connectionId: string,
+    externalVendorId: string,
+  ): Promise<readonly string[]> {
+    return this.tenantTx(companyId, async (tx) => {
+      const rows = await tx.storefrontWebhookEvent.findMany({
+        where: {
+          companyId,
+          connectionId,
+          eventType: "product",
+          status: "processed",
+          internalEntityId: { not: null },
+          // Where each platform carries the owner: WooCommerce/WCFM in
+          // `meta_data[]`, the generic contract at the top level.
+          OR: [
+            {
+              payload: {
+                path: ["meta_data"],
+                array_contains: [{ key: "_vendor_id", value: externalVendorId }],
+              },
+            },
+            { payload: { path: ["vendorExternalId"], equals: externalVendorId } },
+          ],
+        },
+        select: { internalEntityId: true },
+      });
+      return [...new Set(rows.flatMap((r) => r.internalEntityId ?? []))];
     });
   }
 

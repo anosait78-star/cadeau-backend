@@ -13,6 +13,7 @@ import {
   STOREFRONT_CONNECTIONS_REPOSITORY,
   type StorefrontConnectionsRepositoryPort,
 } from "../domain/storefront-connections-repository.port";
+import { VendorProductAdopter } from "./vendor-product-adopter";
 import { DuplicateVendorMappingError, WarehouseNotFoundError } from "../domain/storefront.errors";
 
 /** Fields accepted when mapping a vendor to a warehouse. */
@@ -36,6 +37,7 @@ export class VendorWarehouseMappingsService {
     @Inject(STOREFRONT_CONNECTIONS_REPOSITORY)
     private readonly connections: StorefrontConnectionsRepositoryPort,
     @Inject(STOREFRONT_AUDIT) private readonly audit: StorefrontAuditPort,
+    private readonly vendorProducts: VendorProductAdopter,
   ) {}
 
   async list(
@@ -75,6 +77,12 @@ export class VendorWarehouseMappingsService {
         externalVendorId: mapping.externalVendorId,
         warehouseId: mapping.warehouseId,
       },
+    });
+    await this.vendorProducts.adopt(principal, {
+      companyId,
+      connectionId,
+      externalVendorId: mapping.externalVendorId,
+      warehouseId: mapping.warehouseId,
     });
     return mapping;
   }

@@ -12,6 +12,7 @@ import type { StorefrontConnectionsRepositoryPort } from "../domain/storefront-c
 import type { StorefrontWebhookInboxPort } from "../domain/storefront-webhook-inbox.port";
 import type { VendorWarehouseMappingsRepositoryPort } from "../domain/vendor-warehouse-mappings-repository.port";
 import { DuplicateVendorMappingError, VendorNotMappedError } from "../domain/storefront.errors";
+import type { VendorProductAdopter } from "./vendor-product-adopter";
 import { StorefrontIngestionService } from "./storefront-ingestion.service";
 
 const CONNECTION: ResolvedStorefrontConnection = {
@@ -34,6 +35,7 @@ function makeHarness() {
     findById: vi.fn(),
     getPayload: vi.fn(),
     incrementAttempt: vi.fn().mockResolvedValue(undefined),
+    replacePayload: vi.fn().mockResolvedValue(undefined),
     list: vi.fn(),
   };
   const adapter: StorefrontAdapterPort = {
@@ -58,6 +60,7 @@ function makeHarness() {
   };
   const products = {
     findVariantBySku: vi.fn(),
+    listVariants: vi.fn().mockResolvedValue([]),
     create: vi.fn(),
     update: vi.fn(),
     createVariant: vi.fn(),
@@ -87,6 +90,7 @@ function makeHarness() {
     delete: vi.fn(),
   };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const vendorProducts = { adopt: vi.fn().mockResolvedValue(undefined) };
 
   const service = new StorefrontIngestionService(
     inbox as unknown as StorefrontWebhookInboxPort,
@@ -98,6 +102,7 @@ function makeHarness() {
     customers as unknown as CustomersDirectoryPort,
     vendorWarehouses as unknown as VendorWarehouseMappingsRepositoryPort,
     audit as unknown as StorefrontAuditPort,
+    vendorProducts as unknown as VendorProductAdopter,
   );
   return {
     service,
@@ -111,6 +116,7 @@ function makeHarness() {
     customers,
     vendorWarehouses,
     audit,
+    vendorProducts,
   };
 }
 
@@ -877,6 +883,25 @@ describe("StorefrontIngestionService.ingestProduct", () => {
       );
     });
 
+    it("still moves the product to its new vendor when the sku was changed (2026-12-28)", async () => {
+      h.products.findVariantBySku.mockResolvedValue(null);
+      h.products.listVariants.mockResolvedValue([{ id: "variant-1" }]);
+      h.vendorWarehouses.findWarehouseId.mockResolvedValue("wh-B");
+      h.inventory.listStock.mockResolvedValue(emptyPage());
+      const payload = { ...PRODUCT_PAYLOAD, sku: "NEW", vendorExternalId: "vendor-B" };
+
+      await h.service.ingestProduct(CONNECTION, payload);
+
+      expect(h.products.listVariants).toHaveBeenCalledWith(expect.anything(), "product-1");
+      expect(h.inventory.setVariantWarehouse).toHaveBeenCalledWith(expect.anything(), {
+        warehouseId: "wh-B",
+        variantId: "variant-1",
+      });
+      expect(h.products.updateVariant).not.toHaveBeenCalled();
+      // Kept, so a vendor linked later is given what they own now.
+      expect(h.inbox.replacePayload).toHaveBeenCalledWith("co-1", "evt-1", payload);
+    });
+
     it("never fails the delivery when the re-sync throws", async () => {
       h.products.findVariantBySku.mockRejectedValue(new Error("db down"));
 
@@ -1263,6 +1288,12 @@ describe("StorefrontIngestionService.ingestVendor", () => {
       expect.objectContaining({ action: "storefront_vendor_warehouse_mapping.auto_created" }),
     );
     expect(h.connections.touchLastEventAt).toHaveBeenCalledWith("co-1", "conn-1");
+    expect(h.vendorProducts.adopt).toHaveBeenCalledWith(expect.anything(), {
+      companyId: "co-1",
+      connectionId: "conn-1",
+      externalVendorId: "vendor-A",
+      warehouseId: "wh-new",
+    });
   });
 
   it("is idempotent: an already-mapped vendor returns the existing warehouse without creating anything", async () => {

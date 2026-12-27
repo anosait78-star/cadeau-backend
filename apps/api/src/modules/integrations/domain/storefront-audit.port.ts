@@ -39,6 +39,7 @@ export interface StorefrontAuditRecord {
     | "storefront_product.placeholder_completed"
     | "storefront_customer.address_sync_failed"
     /** Renaming a customer from their latest storefront order failed (2026-09-13). */
+    | "storefront_vendor.products_adopted"
     | "storefront_customer.name_sync_failed";
   readonly entityType:
     | "storefront_connection"
