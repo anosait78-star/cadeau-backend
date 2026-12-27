@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient, setTenantContext } from "@cadeau/database";
 import type { Granularity } from "../domain/analytics-query";
 import type { AnalyticsRepositoryPort, Window } from "../domain/analytics-repository.port";
 import type {
+  CouponsSummary,
   BusinessRawFacts,
   InventoryRawFacts,
   ProductPerformanceRow,
@@ -87,6 +88,13 @@ interface VendorRow {
   readonly order_count: bigint;
   readonly units_sold: bigint | null;
   readonly revenue_minor: bigint | null;
+}
+
+interface CouponRow {
+  readonly code: string;
+  readonly order_count: bigint;
+  readonly discount_minor: bigint;
+  readonly sales_minor: bigint;
 }
 
 interface StaffRow {
@@ -353,6 +361,60 @@ export class AnalyticsRepository implements AnalyticsRepositoryPort {
         unitsSold: Number(row.units_sold ?? 0n),
         revenueMinor: Number(row.revenue_minor ?? 0n),
       }));
+    });
+  }
+
+  /**
+   * Coupon use, grouped per order first so an order's total is counted once
+   * for a code however many entries carry it. An order with a coupon came
+   * from the store even if staff later relabelled its channel, so it counts
+   * as a store order either way.
+   */
+  async getCouponUsage(companyId: string, window: Window): Promise<CouponsSummary> {
+    return this.tenantTx(companyId, async (tx) => {
+      const rows = await tx.$queryRaw<CouponRow[]>`
+        WITH used AS (
+          SELECT o.id,
+                 o.total,
+                 lower(c.value ->> 'code') AS code,
+                 sum((c.value ->> 'discountMinor')::bigint) AS discount
+            FROM public.orders o
+           CROSS JOIN LATERAL jsonb_array_elements(o.coupons) AS c(value)
+           WHERE o.company_id = ${companyId}::uuid
+             AND o.created_at BETWEEN ${window.from} AND ${window.to}
+             AND o.status NOT IN (${Prisma.join(VOID_ORDER_STATUSES)})
+             AND c.value ->> 'code' IS NOT NULL
+           GROUP BY o.id, o.total, lower(c.value ->> 'code')
+        )
+        SELECT code,
+               count(*)::bigint AS order_count,
+               coalesce(sum(discount), 0)::bigint AS discount_minor,
+               coalesce(sum(total), 0)::bigint AS sales_minor
+          FROM used
+         GROUP BY code
+         ORDER BY order_count DESC, discount_minor DESC, code ASC`;
+      const totals = await tx.$queryRaw<{ store_orders: bigint; coupon_orders: bigint }[]>`
+        SELECT count(*) FILTER (
+                 WHERE o.sales_channel = 'storefront' OR jsonb_array_length(o.coupons) > 0
+               )::bigint AS store_orders,
+               count(*) FILTER (WHERE jsonb_array_length(o.coupons) > 0)::bigint AS coupon_orders
+          FROM public.orders o
+         WHERE o.company_id = ${companyId}::uuid
+           AND o.created_at BETWEEN ${window.from} AND ${window.to}
+           AND o.status NOT IN (${Prisma.join(VOID_ORDER_STATUSES)})`;
+
+      const usage = rows.map((row) => ({
+        code: row.code,
+        orderCount: Number(row.order_count),
+        discountMinor: Number(row.discount_minor),
+        salesMinor: Number(row.sales_minor),
+      }));
+      return {
+        rows: usage,
+        couponOrderCount: Number(totals[0]?.coupon_orders ?? 0n),
+        storeOrderCount: Number(totals[0]?.store_orders ?? 0n),
+        discountMinor: usage.reduce((sum, row) => sum + row.discountMinor, 0),
+      };
     });
   }
 

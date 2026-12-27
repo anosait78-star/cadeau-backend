@@ -1,6 +1,7 @@
 import type { Granularity } from "./analytics-query";
 import type {
   BusinessRawFacts,
+  CouponsSummary,
   InventoryRawFacts,
   ProductPerformanceRow,
   ProductsRawTotals,
@@ -43,6 +44,8 @@ export interface AnalyticsRepositoryPort {
   getStaffPerformance(companyId: string, window: Window): Promise<readonly StaffPerformanceRow[]>;
 
   getVendorPerformance(companyId: string, window: Window): Promise<readonly VendorPerformanceRow[]>;
+
+  getCouponUsage(companyId: string, window: Window): Promise<CouponsSummary>;
 
   getProfitabilityFacts(companyId: string, window: Window): Promise<ProfitabilityPeriodFacts>;
 

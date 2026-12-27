@@ -124,6 +124,12 @@ function makeService(): ServiceMock {
         { vendorId: "w1", vendorName: "Nour", orderCount: 4, unitsSold: 9, revenueMinor: 90000 },
       ],
     }),
+    getCoupons: vi.fn().mockResolvedValue({
+      rows: [{ code: "cadx21", orderCount: 6, discountMinor: 67960, salesMinor: 329740 }],
+      couponOrderCount: 6,
+      storeOrderCount: 20,
+      discountMinor: 67960,
+    }),
     getProfitability: vi.fn().mockResolvedValue(profitability()),
     exportAxis: vi.fn().mockResolvedValue({
       filename: "analytics-business-2026-01-01-2026-01-31.csv",
@@ -195,8 +201,21 @@ describe("AnalyticsController", () => {
     });
   });
 
-  it("guards the vendors axis with analytics.read, like every other axis", () => {
-    const vendors = AnalyticsController.prototype.vendors;
+  it("renders the coupons axis", async () => {
+    const service = makeService();
+    const controller = new AnalyticsController(service as unknown as AnalyticsService);
+    const dto = await controller.coupons(principal, {});
+    expect(service.getCoupons).toHaveBeenCalledWith(principal, {});
+    expect(dto).toEqual({
+      rows: [{ code: "cadx21", orderCount: 6, discountMinor: 67960, salesMinor: 329740 }],
+      couponOrderCount: 6,
+      storeOrderCount: 20,
+      discountMinor: 67960,
+    });
+  });
+
+  it.each(["vendors", "coupons"] as const)("guards the %s axis with analytics.read", (axis) => {
+    const handler = AnalyticsController.prototype[axis];
     const staffHandler = AnalyticsController.prototype.staff;
     const guardKeys = Reflect.getMetadataKeys(staffHandler).filter(
       // Everything but the route path and the OpenAPI docs: guards, capability, method.
@@ -204,7 +223,7 @@ describe("AnalyticsController", () => {
     );
     expect(guardKeys.length).toBeGreaterThan(0);
     for (const key of guardKeys) {
-      expect(Reflect.getMetadata(key, vendors)).toEqual(Reflect.getMetadata(key, staffHandler));
+      expect(Reflect.getMetadata(key, handler)).toEqual(Reflect.getMetadata(key, staffHandler));
     }
   });
 

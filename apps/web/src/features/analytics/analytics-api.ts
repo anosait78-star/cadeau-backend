@@ -98,6 +98,30 @@ export function getVendorsAnalytics(options: AnalyticsWindow = {}): Promise<Vend
   return apiFetch<VendorsSummary>(`/analytics/vendors${buildQuery(options)}`);
 }
 
+/** One storefront coupon's use in the window, by its code on the store. */
+export interface CouponUsageRow {
+  readonly code: string;
+  /** Distinct orders that used it. */
+  readonly orderCount: number;
+  /** What it saved shoppers, integer minor units. */
+  readonly discountMinor: number;
+  /** Totals of those orders after the discount, shipping included. */
+  readonly salesMinor: number;
+}
+
+export interface CouponsSummary {
+  /** Every coupon used in the window, most used first. */
+  readonly rows: readonly CouponUsageRow[];
+  readonly couponOrderCount: number;
+  readonly storeOrderCount: number;
+  readonly discountMinor: number;
+}
+
+/** `GET /v1/analytics/coupons` — cancelled/returned/test orders never count. */
+export function getCouponsAnalytics(options: AnalyticsWindow = {}): Promise<CouponsSummary> {
+  return apiFetch<CouponsSummary>(`/analytics/coupons${buildQuery(options)}`);
+}
+
 /**
  * One period's profitability. Revenue is recognised when an order becomes
  * ready (goods + shipping) and taken back if it is later cancelled, returned

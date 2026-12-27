@@ -161,10 +161,10 @@ describe("AnalyticsPage", () => {
     expect(to).toMatch(/T23:59:59.999Z$/);
   });
 
-  it("shows the products, vendors and profitability axes as tabs", () => {
+  it("shows the products, vendors, coupons and profitability axes as tabs", () => {
     renderPage();
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Products", "Vendors", "Profitability"]);
+    expect(tabs).toEqual(["Products", "Vendors", "Coupons", "Profitability"]);
   });
 
   it("links each ranking to the products page", async () => {

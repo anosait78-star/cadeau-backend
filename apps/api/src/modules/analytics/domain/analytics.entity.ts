@@ -214,6 +214,30 @@ export interface VendorsSummary {
   readonly rows: readonly VendorPerformanceRow[];
 }
 
+/** One storefront coupon's use in the window, by its code (case-insensitive). */
+export interface CouponUsageRow {
+  readonly code: string;
+  /** Distinct orders that used it. */
+  readonly orderCount: number;
+  /** What it saved shoppers, integer minor units. */
+  readonly discountMinor: number;
+  /** Totals of those orders after the discount, shipping included. */
+  readonly salesMinor: number;
+}
+
+/**
+ * Coupon use in the window, most used first. Cancelled, returned and test
+ * orders never count. Only coupons someone used appear: the CRM learns of a
+ * coupon from the orders, not from the store's own list.
+ */
+export interface CouponsSummary {
+  readonly rows: readonly CouponUsageRow[];
+  /** Distinct orders with a coupon (an order may carry more than one). */
+  readonly couponOrderCount: number;
+  readonly storeOrderCount: number;
+  readonly discountMinor: number;
+}
+
 /** Profitability facts for one period (current or comparison). */
 export interface ProfitabilityPeriodFacts {
   readonly revenueMinor: number;

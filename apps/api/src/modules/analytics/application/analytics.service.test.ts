@@ -47,6 +47,12 @@ function fakeRepo(overrides: Partial<AnalyticsRepositoryPort> = {}): AnalyticsRe
     })),
     getStaffPerformance: vi.fn(async () => []),
     getVendorPerformance: vi.fn(async () => []),
+    getCouponUsage: vi.fn(async () => ({
+      rows: [],
+      couponOrderCount: 0,
+      storeOrderCount: 0,
+      discountMinor: 0,
+    })),
     getProfitabilityFacts: vi.fn(async () => ({
       revenueMinor: 100000,
       cogsMinor: 40000,
@@ -191,6 +197,25 @@ describe("AnalyticsService", () => {
     );
     await service.getVendors(principal(), query);
     expect(getVendorPerformance).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads coupon usage for the requested window, and caches it", async () => {
+    const usage = {
+      rows: [{ code: "cadx21", orderCount: 6, discountMinor: 67960, salesMinor: 329740 }],
+      couponOrderCount: 6,
+      storeOrderCount: 20,
+      discountMinor: 67960,
+    };
+    const getCouponUsage = vi.fn(async () => usage);
+    const { service } = makeService({ getCouponUsage });
+    const query = { from: "2026-12-01T00:00:00.000Z", to: "2026-12-27T23:59:59.999Z" };
+    expect(await service.getCoupons(principal(), query)).toEqual(usage);
+    expect(getCouponUsage).toHaveBeenCalledWith(COMPANY, {
+      from: new Date(query.from),
+      to: new Date(query.to),
+    });
+    await service.getCoupons(principal(), query);
+    expect(getCouponUsage).toHaveBeenCalledTimes(1);
   });
 
   it("computes profitability as current vs. the preceding window", async () => {

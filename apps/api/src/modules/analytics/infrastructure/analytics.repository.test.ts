@@ -280,6 +280,55 @@ describe("AnalyticsRepository — inventory", () => {
   });
 });
 
+describe("AnalyticsRepository — coupons", () => {
+  it("maps each coupon and the order totals", async () => {
+    const { repo, queryRaw } = makeRepo();
+    queryRaw
+      .mockResolvedValueOnce([]) // setTenantContext
+      .mockResolvedValueOnce([
+        { code: "happynewyear20", order_count: 7n, discount_minor: 266540n, sales_minor: 1246560n },
+      ])
+      .mockResolvedValueOnce([{ store_orders: 150n, coupon_orders: 7n }]);
+    expect(await repo.getCouponUsage(COMPANY, WINDOW)).toEqual({
+      rows: [
+        {
+          code: "happynewyear20",
+          orderCount: 7,
+          discountMinor: 266540,
+          salesMinor: 1246560,
+        },
+      ],
+      couponOrderCount: 7,
+      storeOrderCount: 150,
+      discountMinor: 266540,
+    });
+  });
+
+  it("leaves cancelled, returned and test orders out, and stays in the window", async () => {
+    const { repo, queryRaw } = makeRepo();
+    await repo.getCouponUsage(COMPANY, WINDOW);
+    const reads = queryRaw.mock.calls.slice(1);
+    expect(reads).toHaveLength(2);
+    for (const call of reads) {
+      const bound = JSON.stringify(call.slice(1));
+      for (const value of ["cancelled", "returned", "test", COMPANY])
+        expect(bound).toContain(value);
+      expect(call).toContain(WINDOW.from);
+      expect(call).toContain(WINDOW.to);
+    }
+  });
+
+  it("answers zeros for a window with no orders", async () => {
+    const { repo } = makeRepo();
+    expect(await repo.getCouponUsage(COMPANY, WINDOW)).toEqual({
+      rows: [],
+      couponOrderCount: 0,
+      storeOrderCount: 0,
+      discountMinor: 0,
+    });
+  });
+});
+
 describe("AnalyticsRepository — vendors", () => {
   it("maps every vendor's sales value, order count and units — zero-sales vendors included", async () => {
     const { repo, queryRaw } = makeRepo();

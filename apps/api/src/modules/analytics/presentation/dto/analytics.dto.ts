@@ -7,6 +7,8 @@ import {
   type Granularity,
 } from "../../domain/analytics-query";
 import type {
+  CouponsSummary,
+  CouponUsageRow,
   BusinessSummary,
   InventorySummary,
   ProductPerformanceRow,
@@ -262,6 +264,49 @@ export class VendorsSummaryDto {
   static from(view: VendorsSummary): VendorsSummaryDto {
     const dto = new VendorsSummaryDto();
     dto.rows = view.rows.map(VendorPerformanceRowDto.from);
+    return dto;
+  }
+}
+
+/** One storefront coupon's use in the window. */
+export class CouponUsageRowDto {
+  @ApiProperty({ example: "happynewyear20" }) code!: string;
+  @ApiProperty({ example: 7, description: "Distinct orders that used it." }) orderCount!: number;
+  @ApiProperty({ example: 266540, description: "Saved by shoppers, integer minor units." })
+  discountMinor!: number;
+  @ApiProperty({
+    example: 1246560,
+    description: "Totals of those orders after the discount, shipping included; minor units.",
+  })
+  salesMinor!: number;
+
+  static from(row: CouponUsageRow): CouponUsageRowDto {
+    const dto = new CouponUsageRowDto();
+    dto.code = row.code;
+    dto.orderCount = row.orderCount;
+    dto.discountMinor = row.discountMinor;
+    dto.salesMinor = row.salesMinor;
+    return dto;
+  }
+}
+
+/** Coupon usage summary (`GET /v1/analytics/coupons`), most used first. */
+export class CouponsSummaryDto {
+  @ApiProperty({ type: [CouponUsageRowDto] })
+  rows!: CouponUsageRowDto[];
+  @ApiProperty({ example: 24, description: "Distinct orders with a coupon." })
+  couponOrderCount!: number;
+  @ApiProperty({ example: 94, description: "Storefront orders in the window." })
+  storeOrderCount!: number;
+  @ApiProperty({ example: 3264529, description: "Total saved, integer minor units." })
+  discountMinor!: number;
+
+  static from(view: CouponsSummary): CouponsSummaryDto {
+    const dto = new CouponsSummaryDto();
+    dto.rows = view.rows.map(CouponUsageRowDto.from);
+    dto.couponOrderCount = view.couponOrderCount;
+    dto.storeOrderCount = view.storeOrderCount;
+    dto.discountMinor = view.discountMinor;
     return dto;
   }
 }

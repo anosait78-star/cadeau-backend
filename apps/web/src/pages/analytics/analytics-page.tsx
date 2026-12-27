@@ -1,4 +1,12 @@
-import { BarChart3, ChevronRight, Download, LineChart, Package, Store } from "lucide-react";
+import {
+  BarChart3,
+  ChevronRight,
+  Download,
+  LineChart,
+  Package,
+  Store,
+  TicketPercent,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -14,22 +22,24 @@ import { exportAnalytics, type AnalyticsWindow } from "@/features/analytics/anal
 import { useI18n } from "@/i18n/i18n-provider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { cn } from "@/lib/cn";
+import { CouponsTab } from "./coupons-tab";
 import { ProductsTab } from "./products-tab";
 import { ProfitabilityTab } from "./profitability-tab";
 import { VendorsTab } from "./vendors-tab";
 
 /** The axes this page shows. The first is the default. */
-type Tab = "products" | "vendors" | "profitability";
+type Tab = "products" | "vendors" | "coupons" | "profitability";
 
-const TABS: readonly Tab[] = ["products", "vendors", "profitability"];
+const TABS: readonly Tab[] = ["products", "vendors", "coupons", "profitability"];
 
 const TAB_ICONS: Readonly<Record<Tab, LucideIcon>> = {
   products: Package,
   vendors: Store,
+  coupons: TicketPercent,
   profitability: LineChart,
 };
 
-/** Tabs the CSV export covers; the vendors ranking has no export axis yet. */
+/** Tabs the CSV export covers; vendors and coupons have no export axis yet. */
 const EXPORTABLE: ReadonlySet<Tab> = new Set<Tab>(["products", "profitability"]);
 
 type Granularity = "day" | "week" | "month";
@@ -131,7 +141,7 @@ function AnalyticsScreen(): ReactNode {
   );
 
   const handleExport = useCallback(async (): Promise<void> => {
-    if (tab === "vendors") return;
+    if (tab === "vendors" || tab === "coupons") return;
     try {
       await exportAnalytics(tab, win);
       toast.show(t("analytics.export.done"));
@@ -145,7 +155,11 @@ function AnalyticsScreen(): ReactNode {
       <AnalyticsHero tab={tab} />
 
       <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between lg:gap-4">
-        <div role="tablist" aria-label={t("analytics.title")} className="flex gap-2">
+        <div
+          role="tablist"
+          aria-label={t("analytics.title")}
+          className="grid grid-cols-2 gap-2 sm:flex"
+        >
           {TABS.map((key) => {
             const Icon = TAB_ICONS[key];
             const active = tab === key;
@@ -225,6 +239,7 @@ function AnalyticsScreen(): ReactNode {
 
       {tab === "products" ? <ProductsTab window={win} /> : null}
       {tab === "vendors" ? <VendorsTab window={win} /> : null}
+      {tab === "coupons" ? <CouponsTab window={win} /> : null}
       {tab === "profitability" ? <ProfitabilityTab window={win} /> : null}
     </div>
   );

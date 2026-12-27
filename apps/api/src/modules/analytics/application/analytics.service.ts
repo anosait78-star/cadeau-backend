@@ -17,6 +17,7 @@ import {
   computeProductsTotals,
   computeProfitabilitySummary,
   type BusinessSummary,
+  type CouponsSummary,
   type InventorySummary,
   type ProductsSummary,
   type ProfitabilitySummary,
@@ -155,6 +156,21 @@ export class AnalyticsService {
       to: query.to,
     });
     const summary: VendorsSummary = { rows };
+    this.cache.set(key, summary);
+    return summary;
+  }
+
+  async getCoupons(
+    principal: RequestPrincipal,
+    rawQuery: RawAnalyticsQuery,
+  ): Promise<CouponsSummary> {
+    const companyId = this.requireTenant(principal);
+    const query = this.parseWindow(rawQuery);
+    const key = AnalyticsCache.key(companyId, "coupons", query.from, query.to, query.granularity);
+    const cached = this.cache.get<CouponsSummary>(key);
+    if (cached !== null) return cached;
+
+    const summary = await this.repo.getCouponUsage(companyId, { from: query.from, to: query.to });
     this.cache.set(key, summary);
     return summary;
   }

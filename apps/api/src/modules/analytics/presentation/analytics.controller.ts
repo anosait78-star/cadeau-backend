@@ -10,6 +10,7 @@ import { AnalyticsService } from "../application/analytics.service";
 import {
   AnalyticsWindowQueryDto,
   BusinessSummaryDto,
+  CouponsSummaryDto,
   ExportRequestDto,
   InventorySummaryDto,
   ProductsSummaryDto,
@@ -93,6 +94,17 @@ export class AnalyticsController {
     @Query() query: AnalyticsWindowQueryDto,
   ): Promise<VendorsSummaryDto> {
     return VendorsSummaryDto.from(await this.service.getVendors(principal, query));
+  }
+
+  @Get("coupons")
+  @RequireCapability({ feature: ANALYTICS_FEATURE, permission: "analytics.read" })
+  @ApiOperation({ summary: "Storefront coupon usage", operationId: "getCouponsAnalytics" })
+  @ApiOkResponse({ type: CouponsSummaryDto })
+  async coupons(
+    @CurrentUser() principal: RequestPrincipal,
+    @Query() query: AnalyticsWindowQueryDto,
+  ): Promise<CouponsSummaryDto> {
+    return CouponsSummaryDto.from(await this.service.getCoupons(principal, query));
   }
 
   @Get("profitability")
