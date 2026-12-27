@@ -15,14 +15,17 @@ export function ImageLightbox({
   index,
   onIndexChange,
   onClose,
+  title,
   closeLabel,
   previousLabel,
   nextLabel,
 }: {
-  readonly attachments: readonly Attachment[];
+  readonly attachments: readonly Pick<Attachment, "url">[];
   readonly index: number;
   readonly onIndexChange: (index: number) => void;
   readonly onClose: () => void;
+  /** What is pictured, for screen readers; the close label when unknown. */
+  readonly title?: string;
   readonly closeLabel: string;
   readonly previousLabel: string;
   readonly nextLabel: string;
@@ -33,9 +36,10 @@ export function ImageLightbox({
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/90" />
+        {/* z-50, not the usual z-40: it may open over a sheet, which is itself z-50. */}
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/90" />
         <Dialog.Content className="fixed inset-0 z-50 flex flex-col outline-none">
-          <Dialog.Title className="sr-only">{closeLabel}</Dialog.Title>
+          <Dialog.Title className="sr-only">{title ?? closeLabel}</Dialog.Title>
           <div className="flex shrink-0 items-center justify-end p-3">
             <Dialog.Close asChild>
               <button
@@ -47,7 +51,14 @@ export function ImageLightbox({
               </button>
             </Dialog.Close>
           </div>
-          <div className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-4">
+          {/* The content covers the overlay, so a press beside the picture lands
+              here and has to close the view itself. */}
+          <div
+            className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-4"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) onClose();
+            }}
+          >
             <img
               src={current.url}
               alt=""

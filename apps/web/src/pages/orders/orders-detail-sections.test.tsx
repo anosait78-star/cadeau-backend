@@ -428,6 +428,8 @@ describe("buildOrderDetailSections", () => {
     await waitFor(() =>
       expect(container.querySelector('img[src="https://cdn.example.test/v1.jpg"]')).not.toBeNull(),
     );
+    await userEvent.click(screen.getByRole("button", { name: "productImage.enlarge" }));
+    expect(screen.getByRole("dialog", { name: "T — L" })).toBeInTheDocument();
   });
 
   it("omits the vendor tracking tab for a non-multi-vendor order (backward compatible)", () => {

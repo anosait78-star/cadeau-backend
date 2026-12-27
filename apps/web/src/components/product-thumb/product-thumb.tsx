@@ -1,6 +1,8 @@
 import { Package } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import type { Translate } from "@/components/i18n/translate-type";
+import { ZoomableImage } from "@/components/zoomable-image/zoomable-image";
 import { cn } from "@/lib/cn";
 
 const SIZE_CLASS = {
@@ -22,11 +24,14 @@ export function ProductThumb({
   alt = "",
   size = "md",
   className,
+  zoom,
 }: {
   readonly imageUrl: string | null;
   readonly alt?: string;
   readonly size?: "sm" | "md";
   readonly className?: string;
+  /** Lets a press enlarge the picture. Leave out where the row itself is pressed. */
+  readonly zoom?: { readonly name: string; readonly t: Translate };
 }): ReactNode {
   const [broken, setBroken] = useState(false);
   const sizeClass = SIZE_CLASS[size];
@@ -44,6 +49,19 @@ export function ProductThumb({
       >
         <Package className="h-1/2 w-1/2" aria-hidden="true" />
       </span>
+    );
+  }
+
+  if (zoom !== undefined) {
+    return (
+      <ZoomableImage
+        src={imageUrl}
+        name={zoom.name}
+        t={zoom.t}
+        className={cn("rounded-md", sizeClass, className)}
+        testId="product-thumb-image"
+        onError={() => setBroken(true)}
+      />
     );
   }
 

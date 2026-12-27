@@ -43,6 +43,7 @@ const line = (warehouseId: string, warehouseName: string) => ({
 
 describe("OrderItemsSection", () => {
   let transferable: boolean;
+  let imageUrl: string | null;
   let transfer: () => Response;
   let fetchMock: ReturnType<typeof vi.fn>;
   const onNotify = vi.fn();
@@ -50,11 +51,14 @@ describe("OrderItemsSection", () => {
 
   beforeEach(() => {
     transferable = true;
+    imageUrl = null;
     transfer = () => json(200, { transferable: true, data: [line("wB", "Store B")] });
     fetchMock = vi.fn((input: string | URL) => {
       const url = String(input);
       if (url.endsWith("/item-vendors"))
-        return Promise.resolve(json(200, { transferable, data: [line("wA", "Store A")] }));
+        return Promise.resolve(
+          json(200, { transferable, data: [{ ...line("wA", "Store A"), imageUrl }] }),
+        );
       if (url.endsWith("/transfer-options"))
         return Promise.resolve(
           json(200, {
@@ -103,6 +107,22 @@ describe("OrderItemsSection", () => {
     show();
     expect(await screen.findByText("Rania")).toBeInTheDocument();
     expect(screen.getByText(/Engraving/)).toBeInTheDocument();
+  });
+
+  it("enlarges a product's picture", async () => {
+    imageUrl = "https://cdn.example.com/mug.jpg";
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "productImage.enlarge" }));
+    expect(screen.getByRole("dialog", { name: "Mug" }).querySelector("img")).toHaveAttribute(
+      "src",
+      imageUrl,
+    );
+  });
+
+  it("shows no enlarge button for a product without a picture", async () => {
+    show();
+    expect(await screen.findByText("Store A")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "productImage.enlarge" })).not.toBeInTheDocument();
   });
 
   it("moves a product to another vendor at the price typed", async () => {

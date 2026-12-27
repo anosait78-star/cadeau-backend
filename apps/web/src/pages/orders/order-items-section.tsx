@@ -20,6 +20,7 @@ import {
 } from "@/features/orders/orders-api";
 import type { VendorGroupStatus } from "@/features/vendor/vendor-api";
 import { VENDOR_GROUP_STATUS_TONE } from "@/features/vendor/vendor-group-status-tones";
+import { ZoomableImage } from "@/components/zoomable-image/zoomable-image";
 import { useIsDesktop } from "@/hooks/use-media-query";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { ApiError } from "@/lib/api-client";
@@ -112,7 +113,7 @@ export function OrderItemsSection({
           return (
             <li key={item.id} className="flex flex-col gap-2.5 py-3">
               <div className="flex items-center gap-3">
-                <ItemThumb imageUrl={vendor?.imageUrl ?? null} />
+                <ItemThumb imageUrl={vendor?.imageUrl ?? null} name={item.nameSnapshot} t={t} />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="line-clamp-2 break-words font-medium leading-tight">
@@ -183,16 +184,17 @@ export function OrderItemsSection({
   );
 }
 
-function ItemThumb({ imageUrl }: { imageUrl: string | null }): ReactNode {
+function ItemThumb({
+  imageUrl,
+  name,
+  t,
+}: {
+  imageUrl: string | null;
+  name: string;
+  t: Translate;
+}): ReactNode {
   if (imageUrl !== null) {
-    return (
-      <img
-        src={imageUrl}
-        alt=""
-        loading="lazy"
-        className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
-      />
-    );
+    return <ZoomableImage src={imageUrl} name={name} t={t} className="h-10 w-10" />;
   }
   return (
     <span

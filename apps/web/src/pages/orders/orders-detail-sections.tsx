@@ -1,4 +1,5 @@
 import { OrderItemOptions } from "@/components/order-item-options/order-item-options";
+import { ZoomableImage } from "@/components/zoomable-image/zoomable-image";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { DetailPanelSection } from "@/components/detail-panel/detail-panel";
@@ -570,12 +571,7 @@ function SummaryItemRow({
     <li className="flex flex-col gap-2 py-2.5">
       <div className="flex items-center gap-3">
         {imageUrl !== null ? (
-          <img
-            src={imageUrl}
-            alt=""
-            loading="lazy"
-            className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
-          />
+          <ZoomableImage src={imageUrl} name={item.nameSnapshot} t={t} className="h-11 w-11" />
         ) : (
           <span
             aria-hidden
@@ -1081,11 +1077,11 @@ function VendorGroupCard({
         {group.items.map((item) => (
           <li key={item.id} className="flex items-center gap-2.5 py-2">
             {item.imageUrl !== null ? (
-              <img
+              <ZoomableImage
                 src={item.imageUrl}
-                alt=""
-                loading="lazy"
-                className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover"
+                name={item.nameSnapshot}
+                t={t}
+                className="h-9 w-9"
               />
             ) : (
               <span

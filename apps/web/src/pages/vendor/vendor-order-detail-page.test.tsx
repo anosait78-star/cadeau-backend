@@ -97,6 +97,8 @@ describe("VendorOrderDetailPage (Vendor Accounts, Phase 7)", () => {
       "src",
       "https://cdn.example.com/shirt.jpg",
     );
+    await userEvent.click(screen.getByRole("button", { name: "Enlarge image: T-Shirt — L" }));
+    expect(screen.getByRole("dialog", { name: "T-Shirt — L" })).toBeInTheDocument();
   });
 
   it("shows the vendor what the shopper asked for on the product", async () => {

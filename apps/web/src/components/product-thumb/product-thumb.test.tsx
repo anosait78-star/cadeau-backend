@@ -16,6 +16,17 @@ describe("ProductThumb (Vendor Accounts, Phase 7)", () => {
     expect(screen.queryByTestId("product-thumb-image")).not.toBeInTheDocument();
   });
 
+  it("can be enlarged when asked to, but never as a placeholder", () => {
+    const t = (key: string): string => key;
+    const url = "https://cdn.example.com/shirt.jpg";
+    const { rerender } = render(<ProductThumb imageUrl={url} zoom={{ name: "Shirt", t }} />);
+    expect(screen.getByRole("button")).toBeInTheDocument();
+    fireEvent.error(screen.getByTestId("product-thumb-image"));
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<ProductThumb imageUrl={null} zoom={{ name: "Shirt", t }} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("falls back to the placeholder (not a broken layout) when the image fails to load", () => {
     render(<ProductThumb imageUrl="https://cdn.example.com/missing.jpg" />);
     fireEvent.error(screen.getByTestId("product-thumb-image"));
