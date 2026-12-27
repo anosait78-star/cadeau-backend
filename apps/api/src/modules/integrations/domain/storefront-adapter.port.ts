@@ -41,6 +41,11 @@ export interface NormalizedOrderItem {
    * default warehouse exactly as before.
    */
   readonly vendorExternalId?: string;
+  /**
+   * What the shopper chose or wrote on the product page — engraving text,
+   * wrapping, add-ons — in the storefront's own words (2026-12-27).
+   */
+  readonly options?: readonly { readonly label: string; readonly value: string }[];
 }
 
 /**
@@ -60,6 +65,8 @@ export interface NormalizedAddress {
    * the buyer, which is why it is kept apart from the customer's own name.
    */
   readonly recipientName?: string;
+  /** The recipient's phone, only when it is not the buyer's own. */
+  readonly recipientPhone?: string;
 }
 
 export interface NormalizedCustomer {
@@ -91,6 +98,8 @@ export interface NormalizedCustomer {
 export interface NormalizedGiftWrap {
   /** Integer minor units. */
   readonly feeMinor: number;
+  /** Which wrap the shopper picked, in the storefront's own words. */
+  readonly type?: string;
 }
 
 export interface NormalizedOrder {
@@ -113,6 +122,8 @@ export interface NormalizedOrder {
   /** Integer minor units — the platform's own shipping charge for this order. */
   readonly shippingFeeMinor?: number;
   readonly giftWrap?: NormalizedGiftWrap;
+  /** Coupons used. Line prices already have them taken off (2026-12-28). */
+  readonly coupons?: readonly { readonly code: string; readonly discountMinor: number }[];
   /**
    * Whether the platform has confirmed this order is actually paid
    * (WooCommerce: `date_paid !== null` — true regardless of payment method,

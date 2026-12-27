@@ -484,6 +484,7 @@ export class StorefrontIngestionService {
         quantity: line.quantity,
         price: line.unitPriceMinor,
         ...(warehouseId !== undefined ? { warehouseId } : {}),
+        ...(line.options !== undefined ? { options: line.options } : {}),
       });
     }
     const customerId = await this.resolveCustomer(principal, normalized.customer);
@@ -499,12 +500,19 @@ export class StorefrontIngestionService {
         ? {}
         : { warehouseId: connection.defaultWarehouseId }),
       ...(normalized.notes === undefined ? {} : { notes: normalized.notes }),
+      ...(normalized.coupons === undefined ? {} : { coupons: normalized.coupons }),
       ...(normalized.shippingFeeMinor === undefined
         ? {}
         : { shippingFee: normalized.shippingFeeMinor }),
       ...(normalized.giftWrap === undefined
         ? {}
-        : { isGiftWrap: true, giftWrapFeeMinor: normalized.giftWrap.feeMinor }),
+        : {
+            isGiftWrap: true,
+            giftWrapFeeMinor: normalized.giftWrap.feeMinor,
+            ...(normalized.giftWrap.type === undefined
+              ? {}
+              : { giftWrapType: normalized.giftWrap.type }),
+          }),
       ...(normalized.paidOnline === true ? { markFullyPaid: true } : {}),
     });
     // The phone was missing or unusable and a placeholder stands in for it,
@@ -586,7 +594,13 @@ export class StorefrontIngestionService {
         : { shippingFee: normalized.shippingFeeMinor }),
       ...(normalized.giftWrap === undefined
         ? {}
-        : { isGiftWrap: true, giftWrapFeeMinor: normalized.giftWrap.feeMinor }),
+        : {
+            isGiftWrap: true,
+            giftWrapFeeMinor: normalized.giftWrap.feeMinor,
+            ...(normalized.giftWrap.type === undefined
+              ? {}
+              : { giftWrapType: normalized.giftWrap.type }),
+          }),
       ...(normalized.paidOnline === true ? { markFullyPaid: true } : {}),
     };
     if (Object.keys(update).length > 0) {
@@ -651,6 +665,9 @@ export class StorefrontIngestionService {
     return {
       name: customer.address.recipientName ?? customer.name,
       line: customer.address.line,
+      ...(customer.address.recipientPhone === undefined
+        ? {}
+        : { phone: customer.address.recipientPhone }),
       rawCity: customer.address.city ?? null,
       rawState: customer.address.state ?? null,
     };

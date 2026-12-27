@@ -1,3 +1,4 @@
+import { OrderItemOptions } from "@/components/order-item-options/order-item-options";
 import type { ReactNode } from "react";
 import { ProductThumb } from "@/components/product-thumb/product-thumb";
 import type { VendorGroup } from "@/features/vendor/vendor-api";
@@ -41,21 +42,24 @@ export function VendorOrderSummary({
         <h3 className="mb-2 text-sm font-semibold">{t("vendor.orderDetail.items.title")}</h3>
         <ul className="flex flex-col divide-y divide-border">
           {group.items.map((item) => (
-            <li key={item.id} className="flex items-center gap-3 py-2.5 text-sm">
-              <ProductThumb imageUrl={item.imageUrl} size="sm" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-foreground">
-                  {item.nameSnapshot}
+            <li key={item.id} className="flex flex-col gap-2 py-2.5 text-sm">
+              <div className="flex items-center gap-3">
+                <ProductThumb imageUrl={item.imageUrl} size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-foreground">
+                    {item.nameSnapshot}
+                  </span>
+                  <span className="block text-caption text-muted-foreground" dir="ltr">
+                    × {item.quantity}
+                  </span>
                 </span>
-                <span className="block text-caption text-muted-foreground" dir="ltr">
-                  × {item.quantity}
+                <span className="shrink-0 tabular-nums" dir="ltr">
+                  {item.needsPricing === true
+                    ? t("products.variant.wholesaleUnpriced")
+                    : formatMoney(item.price * item.quantity, locale)}
                 </span>
-              </span>
-              <span className="shrink-0 tabular-nums" dir="ltr">
-                {item.needsPricing === true
-                  ? t("products.variant.wholesaleUnpriced")
-                  : formatMoney(item.price * item.quantity, locale)}
-              </span>
+              </div>
+              <OrderItemOptions options={item.options} />
             </li>
           ))}
         </ul>

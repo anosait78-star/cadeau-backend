@@ -174,6 +174,15 @@ side has been touched.
   was permanently deleted before the webhook went out. Both ingestion routes
   answer `200` with `{ entityId: null, status: "ignored" }` and record nothing;
   an error response would count towards WooCommerce disabling the webhook.
+- **Shopper choices (2026-12-27):** a WooCommerce line's visible `meta_data[]`
+  (engraving text, wrapping, add-ons; keys starting `_` are internal) is stored
+  as `order_items.options` `[{ label, value }]` and returned to staff and to the
+  line's vendor. The gift-wrap fee's bracketed name becomes `giftWrapType`, and
+  `shipping.phone` becomes `delivery.phone` (encrypted, staff only) when it is
+  not the buyer's. An items edit keeps the options of the product it replaces.
+- **Coupons (2026-12-28):** `coupon_lines[]` is stored as `orders.coupons`
+  `[{ code, discountMinor }]`, for staff to see. Line prices already have it
+  taken off, so it never touches `discount` or `total`.
 - **No duplicated business logic (D4):** the module's own code is limited to
   connection/key management, inbox bookkeeping, and payload→command mapping
   (`StorefrontAdapterPort`/`GenericJsonAdapter`, D8). Every actual write goes

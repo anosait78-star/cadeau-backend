@@ -72,6 +72,8 @@ import {
   type TransferItemResult,
   type TransferOptionsView,
 } from "../domain/vendor-transfer";
+import { parseCoupons } from "../domain/order-coupon";
+import { carryOptions, parseItemOptions, type OrderItemOption } from "../domain/order-item-options";
 import { ORDERS_PRISMA_CLIENT } from "./prisma-client.provider";
 import { decrypt, encrypt } from "@cadeau/crypto";
 import { APP_CONFIG, type InjectedAppConfig } from "../../../shared/config/config.tokens";
@@ -86,6 +88,7 @@ interface DeliveryColumns {
   deliveryLandmark: string | null;
   deliveryRawCity: string | null;
   deliveryRawState: string | null;
+  deliveryPhoneEncrypted: string | null;
 }
 
 /**
@@ -151,6 +154,7 @@ const ITEM_SELECT = {
   quantity: true,
   price: true,
   costSnapshot: true,
+  options: true,
   variant: { select: { isPlaceholder: true } },
 } as const;
 
@@ -162,6 +166,9 @@ const ORDER_DETAIL_SELECT = {
   deliveryLandmark: true,
   deliveryRawCity: true,
   deliveryRawState: true,
+  deliveryPhoneEncrypted: true,
+  giftWrapType: true,
+  coupons: true,
   items: { select: ITEM_SELECT, orderBy: { createdAt: "asc" as const } },
 } as const;
 
@@ -385,6 +392,8 @@ export class OrdersRepository implements OrdersRepositoryPort {
             discount: BigInt(money.discount),
             isGiftWrap: data.isGiftWrap ?? false,
             giftWrapFeeMinor: BigInt(money.giftWrapFeeMinor),
+            giftWrapType: data.giftWrapType ?? null,
+            ...(data.coupons === undefined ? {} : { coupons: data.coupons.map((c) => ({ ...c })) }),
             total: BigInt(money.total),
             collectedAmount: BigInt(collectedAmount),
             paymentStatus,
@@ -447,6 +456,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
       if (data.followUpState !== undefined) patch["followUpState"] = data.followUpState;
       if (data.notes !== undefined) patch["notes"] = data.notes;
       if (data.isGiftWrap !== undefined) patch["isGiftWrap"] = data.isGiftWrap;
+      if (data.giftWrapType !== undefined) patch["giftWrapType"] = data.giftWrapType;
       if (data.delivery !== undefined) Object.assign(patch, this.deliveryColumns(data.delivery));
 
       // Recompute the money block when items or any amount changed.
@@ -458,8 +468,14 @@ export class OrdersRepository implements OrdersRepositoryPort {
         if (data.items.length === 0) throw new EmptyOrderError();
         const lines = await this.resolveItems(tx, actor.companyId, data.items);
         subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
-        await tx.orderItem.deleteMany({ where: { orderId: id, companyId: actor.companyId } });
-        await this.insertItems(tx, actor, id, lines);
+        const where = { orderId: id, companyId: actor.companyId };
+        const previous = await tx.orderItem.findMany({
+          where,
+          select: { variantId: true, options: true },
+          orderBy: { createdAt: "asc" },
+        });
+        await tx.orderItem.deleteMany({ where });
+        await this.insertItems(tx, actor, id, carryOptions(lines, previous));
       }
       const shippingFee = data.shippingFee ?? Number(current.shippingFee);
       const discount = data.discount ?? Number(current.discount);
@@ -889,6 +905,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
         quantity: true,
         price: true,
         warehouseId: true,
+        options: true,
       },
     });
     if (items.length === 0) return [];
@@ -971,6 +988,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
           quantity: Number(item.quantity),
           price: Number(item.price),
           imageUrl: imageByVariant.get(item.variantId) ?? null,
+          options: parseItemOptions(item.options),
         })),
       };
     });
@@ -1438,6 +1456,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
             nameSnapshot: true,
             quantity: true,
             vendorUnitCostMinor: true,
+            options: true,
             // No `price`: a vendor sees their wholesale price, never the store's.
           },
         }),
@@ -1478,6 +1497,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
             price: unitPrices.get(item.id)?.price ?? 0,
             needsPricing: unitPrices.get(item.id)?.needsPricing ?? true,
             imageUrl: imageByVariant.get(item.variantId) ?? null,
+            options: parseItemOptions(item.options),
           })),
         }),
       );
@@ -1539,6 +1559,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
             nameSnapshot: true,
             quantity: true,
             vendorUnitCostMinor: true,
+            options: true,
           },
         }),
       ]);
@@ -1580,6 +1601,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
           price: unitPrices.get(item.id)?.price ?? 0,
           needsPricing: unitPrices.get(item.id)?.needsPricing ?? true,
           imageUrl: imageByVariant.get(item.variantId) ?? null,
+          options: parseItemOptions(item.options),
         })),
       };
     });
@@ -1654,6 +1676,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
       deliveryLandmark: address?.landmark ?? null,
       deliveryRawCity: address?.rawCity ?? null,
       deliveryRawState: address?.rawState ?? null,
+      deliveryPhoneEncrypted: null,
     };
   }
 
@@ -1664,12 +1687,14 @@ export class OrdersRepository implements OrdersRepositoryPort {
       return trimmed === undefined || trimmed.length === 0 ? null : trimmed;
     };
     const line = text(input.line);
+    const phone = text(input.phone);
     return {
       deliveryName: text(input.name),
       deliveryLineEncrypted: line === null ? null : encrypt(line, this.config.encryption.key),
       deliveryLandmark: text(input.landmark),
       deliveryRawCity: text(input.rawCity),
       deliveryRawState: text(input.rawState),
+      deliveryPhoneEncrypted: phone === null ? null : encrypt(phone, this.config.encryption.key),
     };
   }
 
@@ -1684,32 +1709,36 @@ export class OrdersRepository implements OrdersRepositoryPort {
     const landmark = row.deliveryLandmark ?? null;
     const rawCity = row.deliveryRawCity ?? null;
     const rawState = row.deliveryRawState ?? null;
+    const phoneToken = row.deliveryPhoneEncrypted ?? null;
     if (
       name === null &&
       token === null &&
       landmark === null &&
       rawCity === null &&
-      rawState === null
+      rawState === null &&
+      phoneToken === null
     ) {
       return null;
     }
-    let line: string | null = null;
-    if (token !== null) {
+    const open = (value: string | null): string | null => {
+      if (value === null) return null;
       try {
-        line = decrypt(token, this.config.encryption.key);
+        return decrypt(value, this.config.encryption.key);
       } catch {
-        // A token under a since-rotated key: show no line rather than fail the
+        // A token under a since-rotated key: show nothing rather than fail the
         // whole order read over one field.
-        line = null;
+        return null;
       }
-    }
-    return { name, line, landmark, rawCity, rawState };
+    };
+    return { name, phone: open(phoneToken), line: open(token), landmark, rawCity, rawState };
   }
 
   private toDetailView(row: OrderDetailRow): OrderView {
     return {
       ...this.toListView(row),
       notes: row.notes,
+      giftWrapType: row.giftWrapType ?? null,
+      coupons: parseCoupons(row.coupons),
       items: row.items.map((i) => this.toItemView(i)),
       delivery: this.toDeliveryView(row),
     };
@@ -1723,6 +1752,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
     quantity: bigint;
     price: bigint;
     costSnapshot: bigint;
+    options?: unknown;
     variant: { isPlaceholder: boolean };
   }): OrderItemView {
     return {
@@ -1734,6 +1764,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
       price: Number(row.price),
       costSnapshot: Number(row.costSnapshot),
       isPlaceholder: row.variant.isPlaceholder,
+      options: parseItemOptions(row.options),
     };
   }
 
@@ -1795,6 +1826,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
         price: item.price,
         costSnapshot: Number(variant.averageCost),
         warehouseId: item.warehouseId ?? null,
+        ...(item.options === undefined ? {} : { options: item.options }),
       });
     }
     return lines;
@@ -1816,6 +1848,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
           quantity: BigInt(line.quantity),
           price: BigInt(line.price),
           costSnapshot: BigInt(line.costSnapshot),
+          ...(line.options === undefined ? {} : { options: line.options.map((o) => ({ ...o })) }),
         }) as Prisma.OrderItemUncheckedCreateInput,
       });
     }
@@ -2297,4 +2330,5 @@ interface ResolvedLine {
   readonly price: number;
   readonly costSnapshot: number;
   readonly warehouseId: string | null;
+  readonly options?: readonly OrderItemOption[];
 }

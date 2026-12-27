@@ -12,6 +12,8 @@ export interface OrdersIngestionItem {
    * `warehouseId` below exactly as before this field existed.
    */
   readonly warehouseId?: string | null;
+  /** What the shopper chose or wrote for this line (2026-12-27). */
+  readonly options?: readonly { readonly label: string; readonly value: string }[];
 }
 
 /** The subset of `CreateOrderInput` the storefront-integration module needs. */
@@ -22,6 +24,8 @@ export interface OrdersIngestionItem {
  */
 export interface IngestionDeliverySnapshot {
   readonly name?: string | null;
+  /** The recipient's phone, only when it is not the buyer's. */
+  readonly phone?: string | null;
   readonly line?: string | null;
   readonly landmark?: string | null;
   readonly rawCity?: string | null;
@@ -29,6 +33,8 @@ export interface IngestionDeliverySnapshot {
 }
 
 export interface OrdersIngestionInput {
+  /** Coupons already reflected in the item prices; recorded, never subtracted. */
+  readonly coupons?: readonly { readonly code: string; readonly discountMinor: number }[];
   readonly customerId: string;
   readonly warehouseId?: string | null;
   readonly notes?: string | null;
@@ -36,6 +42,7 @@ export interface OrdersIngestionInput {
   readonly shippingFee?: number;
   readonly isGiftWrap?: boolean;
   readonly giftWrapFeeMinor?: number;
+  readonly giftWrapType?: string | null;
   /**
    * The storefront confirmed this order paid at checkout (WooCommerce:
    * `date_paid !== null`) — `collectedAmount`/`paymentStatus` are set from
@@ -59,6 +66,7 @@ export interface OrdersIngestionUpdateInput {
   readonly shippingFee?: number;
   readonly isGiftWrap?: boolean;
   readonly giftWrapFeeMinor?: number;
+  readonly giftWrapType?: string | null;
   readonly markFullyPaid?: boolean;
   readonly delivery?: IngestionDeliverySnapshot;
 }

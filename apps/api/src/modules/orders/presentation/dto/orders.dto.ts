@@ -417,6 +417,14 @@ class OrderMoneyFields {
   salesChannel!: string | null;
 }
 
+/** One thing the shopper chose or wrote for a line, as the storefront labels it. */
+export class OrderItemOptionDto {
+  @ApiProperty({ example: "نوع التغليف" })
+  label!: string;
+  @ApiProperty({ example: "تغليف فاخر" })
+  value!: string;
+}
+
 /** An order line. */
 export class OrderItemDto {
   @ApiProperty({ format: "uuid" })
@@ -436,6 +444,11 @@ export class OrderItemDto {
       "The product is not in the CRM catalogue — it was invented from this order's line because the storefront sold something the CRM had never received.",
   })
   isPlaceholder!: boolean;
+  @ApiProperty({
+    type: [OrderItemOptionDto],
+    description: "What the shopper chose or wrote for this line on the storefront.",
+  })
+  options!: OrderItemOptionDto[];
 
   static from(view: OrderItemView): OrderItemDto {
     const dto = new OrderItemDto();
@@ -446,6 +459,7 @@ export class OrderItemDto {
     dto.price = view.price;
     dto.costSnapshot = view.costSnapshot;
     dto.isPlaceholder = view.isPlaceholder;
+    dto.options = [...view.options];
     return dto;
   }
 }
@@ -557,6 +571,11 @@ export class OrderDeliveryDto {
     description: "Recipient name — on a gift, the person receiving it.",
   })
   name!: string | null;
+  @ApiProperty({
+    nullable: true,
+    description: "Recipient phone, decrypted; null when it is the buyer's own.",
+  })
+  phone!: string | null;
   @ApiProperty({ nullable: true, description: "Decrypted delivery address line." })
   line!: string | null;
   @ApiProperty({ nullable: true })
@@ -570,9 +589,26 @@ export class OrderDeliveryDto {
   rawState!: string | null;
 }
 
+/** A coupon used on the storefront; already inside the item prices. */
+export class OrderCouponDto {
+  @ApiProperty({ example: "blackfri20" })
+  code!: string;
+  @ApiProperty({ example: 10000, description: "What it saved, integer minor units." })
+  discountMinor!: number;
+}
+
 export class OrderDto extends OrderListItemDto {
   @ApiProperty({ nullable: true })
   notes!: string | null;
+
+  @ApiProperty({ nullable: true, description: "The gift wrap the shopper picked." })
+  giftWrapType!: string | null;
+
+  @ApiProperty({
+    type: [OrderCouponDto],
+    description: "Storefront coupons used. Informational: never subtract from `total`.",
+  })
+  coupons!: OrderCouponDto[];
 
   @ApiProperty({ type: [OrderItemDto] })
   items!: OrderItemDto[];
@@ -587,6 +623,8 @@ export class OrderDto extends OrderListItemDto {
   static fromDetail(view: OrderView): OrderDto {
     const dto = OrderListItemDto.assignList(new OrderDto(), view);
     dto.notes = view.notes;
+    dto.giftWrapType = view.giftWrapType;
+    dto.coupons = [...view.coupons];
     dto.items = view.items.map((i) => OrderItemDto.from(i));
     dto.delivery = view.delivery ?? null;
     return dto;
@@ -785,6 +823,8 @@ export class OrderVendorGroupItemDto {
   needsPricing?: boolean;
   @ApiProperty({ nullable: true, description: "The product's display image, or null." })
   imageUrl!: string | null;
+  @ApiProperty({ type: [OrderItemOptionDto] })
+  options!: OrderItemOptionDto[];
 
   static from(view: OrderVendorGroupItemView): OrderVendorGroupItemDto {
     const dto = new OrderVendorGroupItemDto();
@@ -795,6 +835,7 @@ export class OrderVendorGroupItemDto {
     dto.price = view.price;
     if (view.needsPricing !== undefined) dto.needsPricing = view.needsPricing;
     dto.imageUrl = view.imageUrl;
+    dto.options = [...view.options];
     return dto;
   }
 }

@@ -2,7 +2,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { renderHook } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildOrderDetailSections, useOrderDetailData } from "./orders-detail-sections";
+import {
+  buildOrderDetailSections,
+  CouponNotes,
+  useOrderDetailData,
+} from "./orders-detail-sections";
 import type { OrderDetail } from "@/features/orders/orders-api";
 import type { TranslationKey } from "@/i18n/dictionaries";
 
@@ -634,5 +638,23 @@ describe("vendor group status override (manager correction)", () => {
       expect(screen.queryByText("orders.vendorGroups.confirmBack.title")).not.toBeInTheDocument(),
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("CouponNotes", () => {
+  const t = (key: TranslationKey, vars?: Record<string, string | number>): string =>
+    vars === undefined ? key : `${key} ${Object.values(vars).join(" ")}`;
+
+  it("names the coupon and what it saved, and says it is already taken off", () => {
+    render(
+      <CouponNotes coupons={[{ code: "blackfri20", discountMinor: 10000 }]} locale="en" t={t} />,
+    );
+    expect(screen.getByText(/blackfri20.*100/)).toBeInTheDocument();
+    expect(screen.getByText("orders.detail.couponHint")).toBeInTheDocument();
+  });
+
+  it("shows nothing for an order without a coupon", () => {
+    const { container } = render(<CouponNotes coupons={[]} locale="en" t={t} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

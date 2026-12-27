@@ -1,3 +1,5 @@
+import type { OrderCoupon } from "./order-coupon";
+import type { OrderItemOption } from "./order-item-options";
 import type { KeysetPage } from "@cadeau/database";
 import type {
   BulkItemResult,
@@ -36,6 +38,8 @@ export interface CreateOrderItemInput {
    * when the connection has vendor->warehouse mappings for this order.
    */
   readonly warehouseId?: string | null;
+  /** Set only by storefront ingestion. */
+  readonly options?: readonly OrderItemOption[];
 }
 
 /** Fields accepted when creating an order. */
@@ -47,6 +51,8 @@ export interface CreateOrderItemInput {
  */
 export interface DeliverySnapshotInput {
   readonly name?: string | null;
+  /** Plaintext here; the repository encrypts it. */
+  readonly phone?: string | null;
   readonly line?: string | null;
   readonly landmark?: string | null;
   readonly rawCity?: string | null;
@@ -54,6 +60,8 @@ export interface DeliverySnapshotInput {
 }
 
 export interface CreateOrderInput {
+  /** Set only by storefront ingestion; recorded, never subtracted. */
+  readonly coupons?: readonly OrderCoupon[];
   readonly customerId: string;
   readonly warehouseId?: string | null;
   readonly assigneeId?: string | null;
@@ -66,6 +74,7 @@ export interface CreateOrderInput {
   /** Whether the customer requested gift wrapping; `giftWrapFeeMinor` adds into `total`. */
   readonly isGiftWrap?: boolean;
   readonly giftWrapFeeMinor?: number;
+  readonly giftWrapType?: string | null;
   readonly collectedAmount?: number;
   readonly paymentStatus?: PaymentStatus;
   /**
@@ -95,6 +104,7 @@ export interface UpdateOrderInput {
   readonly discount?: number;
   readonly isGiftWrap?: boolean;
   readonly giftWrapFeeMinor?: number;
+  readonly giftWrapType?: string | null;
   readonly collectedAmount?: number;
   /** Same as {@link CreateOrderInput.markFullyPaid}, applied to the recomputed `total`. */
   readonly markFullyPaid?: boolean;

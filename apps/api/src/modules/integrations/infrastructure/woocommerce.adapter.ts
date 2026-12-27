@@ -67,6 +67,10 @@ const E164 = /^\+[1-9]\d{7,14}$/;
  * The raw payload is kept verbatim in `storefront_webhook_events.payload`
  * either way, so a degraded mapping can always be re-read against the truth.
  */
+const MAX_LINE_OPTIONS = 20;
+const MAX_OPTION_LABEL = 200;
+const MAX_OPTION_VALUE = 2000;
+
 @Injectable()
 export class WooCommerceAdapter implements StorefrontAdapterPort {
   /**
@@ -95,6 +99,7 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
     const note = order["customer_note"];
     const shippingFeeMinor = this.parseShippingTotal(order);
     const giftWrap = this.parseGiftWrap(order);
+    const coupons = this.parseCoupons(order);
     const paidOnline = order["date_paid"] !== null && order["date_paid"] !== undefined;
     const status = order["status"];
     return {
@@ -106,6 +111,7 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
       notes: typeof note === "string" && note.length > 0 ? note : null,
       ...(shippingFeeMinor !== undefined ? { shippingFeeMinor } : {}),
       ...(giftWrap !== undefined ? { giftWrap } : {}),
+      ...(coupons.length > 0 ? { coupons } : {}),
       paidOnline,
       status: typeof status === "string" && status.length > 0 ? status : "processing",
     };
@@ -133,7 +139,7 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
    * name prefix is matched, never a hardcoded amount. `undefined` when the
    * order has no such fee line (gift wrap wasn't requested) — never fatal.
    */
-  private parseGiftWrap(order: JsonRecord): { feeMinor: number } | undefined {
+  private parseGiftWrap(order: JsonRecord): { feeMinor: number; type?: string } | undefined {
     const feeLines = order["fee_lines"];
     if (!Array.isArray(feeLines)) return undefined;
     for (const raw of feeLines) {
@@ -143,9 +149,32 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
       if (typeof name !== "string" || !name.includes("تغليف")) continue;
       const total = fee["total"];
       if (total === undefined || total === null) continue;
-      return { feeMinor: this.toMinorUnits(total, "WooCommerce order gift-wrap fee_line") };
+      const type = /\(([^)]+)\)/.exec(name)?.[1]?.trim();
+      return {
+        feeMinor: this.toMinorUnits(total, "WooCommerce order gift-wrap fee_line"),
+        ...(type !== undefined && type.length > 0 ? { type } : {}),
+      };
     }
     return undefined;
+  }
+
+  /**
+   * The coupons on the order, for staff to see. Informational, so an entry
+   * that cannot be read is dropped rather than failing the order.
+   */
+  private parseCoupons(order: JsonRecord): { code: string; discountMinor: number }[] {
+    const lines = order["coupon_lines"];
+    if (!Array.isArray(lines)) return [];
+    return lines.flatMap((raw: unknown) => {
+      if (typeof raw !== "object" || raw === null) return [];
+      const code = this.optionalString(raw as JsonRecord, "code")
+        ?.trim()
+        .slice(0, 100);
+      const discount = Number((raw as JsonRecord)["discount"]);
+      if (code === undefined || code.length === 0) return [];
+      if (!Number.isFinite(discount) || discount < 0) return [];
+      return [{ code, discountMinor: Math.round(discount * 100) }];
+    });
   }
 
   parseProduct(raw: unknown): NormalizedProduct {
@@ -234,6 +263,7 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
     }
     const totalMinor = this.toMinorUnits(lineTotal, context);
     const vendorExternalId = this.parseVendorExternalId(line);
+    const options = this.parseLineOptions(line);
     return {
       sku: sku.value,
       ...(name !== undefined ? { name } : {}),
@@ -241,7 +271,38 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
       quantity,
       unitPriceMinor: Math.round(totalMinor / quantity),
       ...(vendorExternalId !== undefined ? { vendorExternalId } : {}),
+      ...(options.length > 0 ? { options } : {}),
     };
+  }
+
+  /**
+   * What the shopper chose or wrote for the line (2026-12-27). Keys starting
+   * with `_` are WooCommerce's and WCFM's own. A product attribute's
+   * `value` is a slug, so its display value is the readable one; free text
+   * has the same key and label, and is taken raw because its display value is
+   * HTML. Unreadable entries are dropped, never a reason to fail the order.
+   */
+  private parseLineOptions(line: JsonRecord): { label: string; value: string }[] {
+    const metaData = line["meta_data"];
+    if (!Array.isArray(metaData)) return [];
+    const options: { label: string; value: string }[] = [];
+    for (const entry of metaData) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const record = entry as JsonRecord;
+      const key = record["key"];
+      if (typeof key !== "string" || key.length === 0 || key.startsWith("_")) continue;
+      const label = this.optionalString(record, "display_key") ?? key;
+      const raw = this.optionalString(record, "value");
+      const shown = this.optionalString(record, "display_value");
+      const value = (label === key ? (raw ?? shown) : (shown ?? raw))?.trim();
+      if (value === undefined || value.length === 0) continue;
+      options.push({
+        label: label.trim().slice(0, MAX_OPTION_LABEL),
+        value: value.slice(0, MAX_OPTION_VALUE),
+      });
+      if (options.length === MAX_LINE_OPTIONS) break;
+    }
+    return options;
   }
 
   /**
@@ -368,6 +429,7 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
     const usingShipping = shippingLine !== undefined;
     const meta = this.metaMap(order);
     const recipientName = this.fullName(shipping) ?? this.fullName(billing);
+    const recipientPhone = this.recipientPhone(shipping, billing);
     const state = usingShipping
       ? (meta.get("_shipping_governorate") ?? meta.get("_billing_governorate"))
       : meta.get("_billing_governorate");
@@ -379,7 +441,23 @@ export class WooCommerceAdapter implements StorefrontAdapterPort {
       ...(city !== undefined ? { city } : {}),
       ...(state !== undefined ? { state } : {}),
       ...(recipientName !== undefined ? { recipientName } : {}),
+      ...(recipientPhone !== undefined ? { recipientPhone } : {}),
     };
+  }
+
+  /**
+   * The shipping phone when it is somebody other than the buyer's — on a gift,
+   * the person who will open the door. A number the normalizer does not
+   * recognise is kept as typed: staff can still read and dial it.
+   */
+  private recipientPhone(shipping: JsonRecord, billing: JsonRecord): string | undefined {
+    const typed = this.optionalString(shipping, "phone")?.trim();
+    if (typed === undefined || typed.length === 0) return undefined;
+    const phone = this.normalizeEgyptianPhone(typed).slice(0, 32);
+    const buyer = this.optionalString(billing, "phone");
+    return buyer !== undefined && this.normalizeEgyptianPhone(buyer.trim()) === phone
+      ? undefined
+      : phone;
   }
 
   private addressLine(addr: JsonRecord): string | undefined {

@@ -128,6 +128,9 @@ export function SelectCarrierDialog({
         const [first, ...rest] = name.trim().split(/\s+/);
         setRecipientFirstName(first ?? "");
         setRecipientLastName(rest.join(" "));
+        // The courier's main number stays the buyer's; on a gift the recipient
+        // is suggested as the second one, for staff to keep or clear.
+        setRecipientPhone2(delivery?.phone ?? "");
         const saved =
           customer?.addresses.find((a) => a.isDefault && a.active) ??
           customer?.addresses.find((a) => a.active);

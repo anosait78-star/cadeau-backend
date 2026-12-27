@@ -360,7 +360,7 @@ describe("WooCommerceAdapter.parseOrder", () => {
         { name: "تغليف هدية (فاخر)", total: "200.00" },
       ],
     });
-    expect(adapter.parseOrder(order).giftWrap).toEqual({ feeMinor: 20000 });
+    expect(adapter.parseOrder(order).giftWrap).toEqual({ feeMinor: 20000, type: "فاخر" });
     expect(adapter.parseOrder(baseOrder()).giftWrap).toBeUndefined();
     expect(adapter.parseOrder(baseOrder({ fee_lines: [] })).giftWrap).toBeUndefined();
   });
@@ -520,5 +520,85 @@ describe("WooCommerceAdapter.isDeletedResource", () => {
     ["null", null],
   ])("does not swallow %s", (_label, raw) => {
     expect(adapter.isDeletedResource(raw)).toBe(false);
+  });
+});
+
+describe("WooCommerceAdapter.parseOrder — what the shopper chose (2026-12-27)", () => {
+  const lineWith = (meta_data: unknown) =>
+    adapter.parseOrder(
+      baseOrder({ line_items: [{ sku: "SKU-001", quantity: 1, total: "150.00", meta_data }] }),
+    ).items[0];
+
+  it("keeps the shopper's own text and choices, and drops the plugin's internal keys", () => {
+    const line = lineWith([
+      {
+        key: "📝 تفاصيل الطلب الخاص",
+        value: "اكتبوا رانيا & عمر",
+        display_key: "📝 تفاصيل الطلب الخاص",
+        display_value: "<p>اكتبوا رانيا &amp; عمر</p>",
+      },
+      {
+        key: "نوع-التغليف",
+        value: "luxury",
+        display_key: "نوع التغليف",
+        display_value: "تغليف فاخر",
+      },
+      { key: "_vendor_id", value: "1527", display_key: "محل", display_value: "A Store" },
+    ]);
+    expect(line?.options).toEqual([
+      { label: "📝 تفاصيل الطلب الخاص", value: "اكتبوا رانيا & عمر" },
+      { label: "نوع التغليف", value: "تغليف فاخر" },
+    ]);
+  });
+
+  it("leaves options out when there is nothing readable, and never fails the order", () => {
+    expect(lineWith([]) ?? {}).not.toHaveProperty("options");
+    const junk = [null, { key: "x", value: { a: 1 } }, { key: "y", value: " " }];
+    expect(lineWith(junk) ?? {}).not.toHaveProperty("options");
+  });
+
+  it("cuts an absurdly long text instead of storing it whole", () => {
+    expect(lineWith([{ key: "note", value: "a".repeat(5000) }])?.options?.[0]?.value).toHaveLength(
+      2000,
+    );
+  });
+
+  const phoneFor = (shippingPhone: string) =>
+    adapter.parseOrder(
+      baseOrder({
+        shipping: { first_name: "منى", address_1: "5 Tahrir St", phone: shippingPhone },
+      }),
+    ).customer.address?.recipientPhone;
+
+  it("keeps the recipient's phone only when it is not the buyer's", () => {
+    expect(phoneFor("01112223334")).toBe("+201112223334");
+    expect(phoneFor("+20 100 123 4567")).toBeUndefined();
+    expect(phoneFor("")).toBeUndefined();
+    // Unusual, but still what staff would have to dial.
+    expect(phoneFor("0223456789")).toBe("0223456789");
+  });
+
+  it("reads the gift-wrap type out of the fee name", () => {
+    const wrap = (name: string) =>
+      adapter.parseOrder(baseOrder({ fee_lines: [{ name, total: "200.00" }] })).giftWrap;
+    expect(wrap("تغليف هدية (فاخر)")).toEqual({ feeMinor: 20000, type: "فاخر" });
+    expect(wrap("تغليف هدية")).toEqual({ feeMinor: 20000 });
+  });
+});
+
+describe("WooCommerceAdapter.parseOrder — coupons (2026-12-28)", () => {
+  it("reads code and saving, and drops what it cannot read", () => {
+    const order = baseOrder({
+      coupon_lines: [
+        { code: "blackfri20", discount: "273.40" },
+        { code: "", discount: "5" },
+        { code: "bad", discount: "x" },
+        null,
+      ],
+    });
+    expect(adapter.parseOrder(order).coupons).toEqual([
+      { code: "blackfri20", discountMinor: 27340 },
+    ]);
+    expect(adapter.parseOrder(baseOrder())).not.toHaveProperty("coupons");
   });
 });

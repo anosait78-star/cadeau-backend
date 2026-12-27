@@ -213,6 +213,7 @@ describe("SelectCarrierDialog — Bosta fields (moved from the customer/order fo
     // was placed to an older one, for someone else, and must win.
     orderDelivery = {
       name: "Mona Hassan",
+      phone: "+201112223334",
       line: "9 Old Maadi road",
       landmark: "Next to the bakery",
       rawCity: null,
@@ -244,6 +245,7 @@ describe("SelectCarrierDialog — Bosta fields (moved from the customer/order fo
     await waitFor(() => expect(screen.getByLabelText("Address")).toHaveValue("9 Old Maadi road"));
     // A gift: the receiver is the recipient named on the order, not the customer.
     expect(screen.getByLabelText("First name")).toHaveValue("Mona");
+    expect(document.getElementById("select-carrier-recipient-phone2")).toHaveValue("+201112223334");
     expect(screen.getByLabelText("Landmark")).toHaveValue("Next to the bakery");
   });
 

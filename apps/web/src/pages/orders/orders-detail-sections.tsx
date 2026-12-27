@@ -1,3 +1,4 @@
+import { OrderItemOptions } from "@/components/order-item-options/order-item-options";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { DetailPanelSection } from "@/components/detail-panel/detail-panel";
@@ -479,6 +480,20 @@ function DeliveryCard({
       {delivery.name !== null ? (
         <span className="text-sm font-semibold text-foreground">{delivery.name}</span>
       ) : null}
+      {delivery.phone !== undefined && delivery.phone !== null ? (
+        <a
+          href={`tel:${delivery.phone}`}
+          className="flex min-h-11 items-center gap-1.5 text-sm text-foreground hover:underline sm:min-h-0"
+        >
+          <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="text-muted-foreground">
+            {t("orders.detail.delivery.recipientPhone")}
+          </span>
+          <span dir="ltr" className="tabular-nums">
+            {delivery.phone}
+          </span>
+        </a>
+      ) : null}
       {delivery.line !== null ? (
         <span className="text-sm text-foreground">{delivery.line}</span>
       ) : (
@@ -508,6 +523,38 @@ function NotInCrmBadge({ t }: { t: (k: TranslationKey) => string }): ReactNode {
   );
 }
 
+/**
+ * Coupons used on the storefront. Written as a sentence after the total, not
+ * as another money row: the prices above already have them taken off, and a
+ * bare amount in the column would read as one more thing to subtract.
+ */
+export function CouponNotes({
+  coupons,
+  locale,
+  t,
+}: {
+  coupons: OrderDetail["coupons"];
+  locale: string;
+  t: (k: TranslationKey, vars?: Record<string, string | number>) => string;
+}): ReactNode {
+  if (coupons === undefined || coupons.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 py-2.5 text-sm" data-testid="order-coupons">
+      {coupons.map((coupon) => (
+        <p key={coupon.code} dir="auto" className="font-medium text-success">
+          {t("orders.detail.coupon", {
+            code: coupon.code,
+            amount: formatMoney(coupon.discountMinor, locale),
+          })}
+        </p>
+      ))}
+      <p dir="auto" className="text-xs text-muted-foreground">
+        {t("orders.detail.couponHint")}
+      </p>
+    </div>
+  );
+}
+
 function SummaryItemRow({
   item,
   imageUrl,
@@ -520,34 +567,37 @@ function SummaryItemRow({
   t: (k: TranslationKey) => string;
 }): ReactNode {
   return (
-    <li className="flex items-center gap-3 py-2.5">
-      {imageUrl !== null ? (
-        <img
-          src={imageUrl}
-          alt=""
-          loading="lazy"
-          className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
-        />
-      ) : (
-        <span
-          aria-hidden
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground"
-        >
-          <ImageOff className="h-4 w-4" />
-        </span>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm font-medium leading-tight">{item.nameSnapshot}</span>
-          {item.isPlaceholder ? <NotInCrmBadge t={t} /> : null}
-        </span>
-        <span dir="ltr" className="text-xs tabular-nums text-muted-foreground">
-          {item.quantity} × {formatMoney(item.price, locale)}
+    <li className="flex flex-col gap-2 py-2.5">
+      <div className="flex items-center gap-3">
+        {imageUrl !== null ? (
+          <img
+            src={imageUrl}
+            alt=""
+            loading="lazy"
+            className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
+          />
+        ) : (
+          <span
+            aria-hidden
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground"
+          >
+            <ImageOff className="h-4 w-4" />
+          </span>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-medium leading-tight">{item.nameSnapshot}</span>
+            {item.isPlaceholder ? <NotInCrmBadge t={t} /> : null}
+          </span>
+          <span dir="ltr" className="text-xs tabular-nums text-muted-foreground">
+            {item.quantity} × {formatMoney(item.price, locale)}
+          </span>
+        </div>
+        <span dir="ltr" className="shrink-0 text-sm font-semibold tabular-nums">
+          {formatMoney(item.price * item.quantity, locale)}
         </span>
       </div>
-      <span dir="ltr" className="shrink-0 text-sm font-semibold tabular-nums">
-        {formatMoney(item.price * item.quantity, locale)}
-      </span>
+      <OrderItemOptions options={item.options} />
     </li>
   );
 }
@@ -626,7 +676,11 @@ function SummarySection({
           />
           {detail.isGiftWrap && (
             <DetailRow
-              label={t("orders.form.giftWrap")}
+              label={
+                detail.giftWrapType === undefined || detail.giftWrapType === null
+                  ? t("orders.form.giftWrap")
+                  : `${t("orders.form.giftWrap")} (${detail.giftWrapType})`
+              }
               value={formatMoney(detail.giftWrapFeeMinor, locale)}
               ltr
             />
@@ -642,6 +696,7 @@ function SummarySection({
             ltr
             emphasis
           />
+          <CouponNotes coupons={detail.coupons} locale={locale} t={t} />
           {/* What is still owed, only while something is owed: on an unpaid
               order it would just repeat the total, on a paid one it is zero. */}
           {detail.paymentStatus === "partial" && (

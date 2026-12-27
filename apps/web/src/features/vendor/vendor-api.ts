@@ -1,3 +1,4 @@
+import type { OrderItemOption } from "@/components/order-item-options/order-item-options";
 import { apiFetch } from "@/lib/api-client";
 
 /** One item within a vendor group — no cost snapshot (Vendor Accounts, Phase 3/4). */
@@ -12,6 +13,8 @@ export interface VendorGroupItem {
   readonly needsPricing?: boolean;
   /** The product's display image, or null (Vendor Accounts, Phase 7). */
   readonly imageUrl: string | null;
+  /** What the shopper asked for on this line. */
+  readonly options?: readonly OrderItemOption[];
 }
 
 /** The 5-state vendor group lifecycle; `"completed"` is set only by the company completing the order. */

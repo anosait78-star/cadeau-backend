@@ -1137,6 +1137,13 @@ model Order {
   /// The storefront's own free-text city/district and governorate, unmapped.
   deliveryRawCity       String? @map("delivery_raw_city")
   deliveryRawState      String? @map("delivery_raw_state")
+  /// Encrypted recipient phone (2026-12-27); set only when it is not the buyer's.
+  deliveryPhoneEncrypted String? @map("delivery_phone_encrypted")
+  /// The gift wrap the shopper picked, as the storefront names it.
+  giftWrapType           String? @map("gift_wrap_type")
+  /// Storefront coupons used, [{code, discountMinor}]; already inside the line
+  /// prices, so never subtracted from `total` again.
+  coupons                Json?
   statusChangedAt DateTime @default(now()) @map("status_changed_at") @db.Timestamptz(6)
   idempotencyKey  String?  @map("idempotency_key")
   createdBy       String?  @map("created_by") @db.Uuid
@@ -1232,6 +1239,8 @@ model OrderItem {
   /// What this line's vendor is paid per unit, set when the line is moved to
   /// another vendor (2026-12-23). NULL = the variant's own wholesale price.
   vendorUnitCostMinor BigInt? @map("vendor_unit_cost_minor")
+  /// Shopper choices and free text from the storefront: [{label, value}].
+  options      Json?
   createdBy    String?  @map("created_by") @db.Uuid
   updatedBy    String?  @map("updated_by") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

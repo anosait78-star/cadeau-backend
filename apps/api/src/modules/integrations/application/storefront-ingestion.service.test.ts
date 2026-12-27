@@ -329,6 +329,37 @@ describe("StorefrontIngestionService.ingestOrder", () => {
     );
   });
 
+  it("passes the shopper's options, recipient phone and wrap type to the order (2026-12-27)", async () => {
+    h.inbox.enqueue.mockResolvedValue({
+      event: { id: "evt-1", status: "pending", internalEntityId: null },
+      enqueued: true,
+    });
+    h.products.findVariantBySku.mockResolvedValue({ id: "variant-1", productId: "product-1" });
+    h.customers.list.mockResolvedValue(emptyPage());
+    h.customers.create.mockResolvedValue({ customer: { id: "cust-1" }, replayed: false });
+    h.orders.create.mockResolvedValue({ order: { id: "order-1" }, replayed: false });
+    const options = [{ label: "تفاصيل", value: "رانيا" }];
+
+    await h.service.ingestOrder(CONNECTION, {
+      ...ORDER_PAYLOAD,
+      items: [{ ...ORDER_PAYLOAD.items[0], options }],
+      giftWrap: { feeMinor: 20000, type: "فاخر" },
+      customer: {
+        ...ORDER_PAYLOAD.customer,
+        address: { line: "5 Tahrir St", recipientPhone: "+201112223334" },
+      },
+    });
+
+    expect(h.orders.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        items: [expect.objectContaining({ options })],
+        giftWrapType: "فاخر",
+        delivery: expect.objectContaining({ phone: "+201112223334" }),
+      }),
+    );
+  });
+
   it("audits a failed rename instead of failing the order", async () => {
     h.inbox.enqueue.mockResolvedValue({
       event: { id: "evt-1", status: "pending", internalEntityId: null },

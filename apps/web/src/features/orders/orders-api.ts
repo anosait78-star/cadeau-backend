@@ -1,3 +1,4 @@
+import type { OrderItemOption } from "@/components/order-item-options/order-item-options";
 import { apiFetch } from "@/lib/api-client";
 import type { VendorGroupStatus } from "@/features/vendor/vendor-api";
 
@@ -76,6 +77,8 @@ export interface OrderItem {
    * line because the storefront sold something the CRM had never received.
    */
   readonly isPlaceholder: boolean;
+  /** What the shopper chose or wrote for this line on the storefront. */
+  readonly options?: readonly OrderItemOption[];
 }
 
 /** An order as a list row (no items). */
@@ -123,6 +126,8 @@ export interface OrderCreator {
 export interface OrderDelivery {
   /** The recipient — on a gift, the person receiving it, not the buyer. */
   readonly name: string | null;
+  /** The recipient's phone, only when it is not the buyer's. */
+  readonly phone?: string | null;
   readonly line: string | null;
   readonly landmark: string | null;
   readonly rawCity: string | null;
@@ -132,6 +137,10 @@ export interface OrderDelivery {
 /** A single order read: the header plus its items and notes. */
 export interface OrderDetail extends OrderListItem {
   readonly notes: string | null;
+  /** The gift wrap the shopper picked, as the storefront names it. */
+  readonly giftWrapType?: string | null;
+  /** Storefront coupons used; the item prices already have them taken off. */
+  readonly coupons?: readonly { readonly code: string; readonly discountMinor: number }[];
   readonly items: OrderItem[];
   readonly delivery?: OrderDelivery | null;
 }

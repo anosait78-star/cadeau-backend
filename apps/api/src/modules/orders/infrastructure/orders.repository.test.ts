@@ -1620,3 +1620,57 @@ describe("OrdersRepository — vendor self-service (Vendor Accounts, Phase 3)", 
 
 // Keeps the Prisma import referenced for the error-shape helper parity.
 void Prisma;
+
+describe("OrdersRepository — what the shopper chose (2026-12-27)", () => {
+  const options = [{ label: "الاسم", value: "رانيا" }];
+
+  it("stores line options, the wrap type, and the recipient phone encrypted, and reads them back", async () => {
+    const { repo, models } = makeRepo();
+    await repo.create(actor, {
+      customerId: CUSTOMER,
+      items: [{ variantId: "v1", quantity: 1, price: 15000, options }],
+      isGiftWrap: true,
+      giftWrapType: "فاخر",
+      delivery: { name: "Mona", phone: "+201112223334", line: "5 Tahrir St" },
+    });
+
+    expect(models.orderItem.create.mock.calls[0]![0].data).toMatchObject({ options });
+    const stored = models.order.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(stored["giftWrapType"]).toBe("فاخر");
+    expect(String(stored["deliveryPhoneEncrypted"])).not.toContain("1112223334");
+
+    const [line] = detailRow().items;
+    models.order.findFirst.mockResolvedValueOnce(
+      detailRow({ ...stored, orderNumber: 1042n, items: [{ ...line, options }] }),
+    );
+    const read = await repo.findById(COMPANY, "o1");
+    expect(read?.delivery?.phone).toBe("+201112223334");
+    expect(read?.giftWrapType).toBe("فاخر");
+    expect(read?.items[0]?.options).toEqual(options);
+  });
+
+  it("records a coupon without taking it off the total a second time", async () => {
+    const { repo, models } = makeRepo();
+    const coupons = [{ code: "blackfri20", discountMinor: 10000 }];
+    await repo.create(actor, {
+      customerId: CUSTOMER,
+      items: [{ variantId: "v1", quantity: 1, price: 40000 }],
+      coupons,
+    });
+    expect(models.order.create.mock.calls[0]![0].data).toMatchObject({
+      coupons,
+      discount: 0n,
+      total: 40000n,
+    });
+    models.order.findFirst.mockResolvedValueOnce(detailRow({ coupons }));
+    expect((await repo.findById(COMPANY, "o1"))?.coupons).toEqual(coupons);
+  });
+
+  it("keeps the shopper's text when staff edit the order's items", async () => {
+    const { repo, models } = makeRepo();
+    models.order.findFirst.mockResolvedValueOnce(detailRow());
+    models.orderItem.findMany.mockResolvedValueOnce([{ variantId: "v1", options }]);
+    await repo.update(actor, "o1", { items: [{ variantId: "v1", quantity: 3, price: 10000 }] });
+    expect(models.orderItem.create.mock.calls[0]![0].data).toMatchObject({ options, quantity: 3n });
+  });
+});

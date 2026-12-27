@@ -27,6 +27,7 @@ const DETAIL = {
       price: 15000,
       costSnapshot: 0,
       isPlaceholder: false,
+      options: [{ label: "Engraving", value: "Rania" }],
     },
   ],
 } as unknown as OrderDetail;
@@ -97,6 +98,12 @@ describe("OrderItemsSection", () => {
     const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/items/i1/transfer"));
     return JSON.parse((call?.[1] as RequestInit).body as string);
   };
+
+  it("shows what the shopper wrote on the product", async () => {
+    show();
+    expect(await screen.findByText("Rania")).toBeInTheDocument();
+    expect(screen.getByText(/Engraving/)).toBeInTheDocument();
+  });
 
   it("moves a product to another vendor at the price typed", async () => {
     show();

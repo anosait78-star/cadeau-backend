@@ -1,3 +1,4 @@
+import { OrderItemOptions } from "@/components/order-item-options/order-item-options";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeftRight, Package, Store } from "lucide-react";
 import { PermissionGate } from "@/components/access/permission-gate";
@@ -128,6 +129,7 @@ export function OrderItemsSection({
                   {formatMoney(item.price * item.quantity, locale)}
                 </span>
               </div>
+              <OrderItemOptions options={item.options} />
               {vendor === undefined ? null : (
                 <div
                   className={

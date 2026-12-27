@@ -4,6 +4,8 @@
  * integer minor units (api-conventions §money).
  */
 
+import type { OrderCoupon } from "./order-coupon";
+import type { OrderItemOption } from "./order-item-options";
 import type { FollowUpState, OrderStatus, PaymentStatus, SalesChannel } from "./order-status";
 
 /** One line on an order: a variant, a quantity, a unit price, a frozen cost. */
@@ -30,6 +32,8 @@ export interface OrderItemView {
    * name. Clears itself when the real product syncs.
    */
   readonly isPlaceholder: boolean;
+  /** What the shopper chose or wrote for this line on the storefront. */
+  readonly options: readonly OrderItemOption[];
 }
 
 /**
@@ -107,6 +111,8 @@ export interface OrderCreator {
  */
 export interface DeliverySnapshotView {
   readonly name: string | null;
+  /** Decrypted; set only when the recipient's phone is not the buyer's. */
+  readonly phone: string | null;
   readonly line: string | null;
   readonly landmark: string | null;
   readonly rawCity: string | null;
@@ -116,6 +122,10 @@ export interface DeliverySnapshotView {
 /** An order as it appears on the detail read: the header plus its items. */
 export interface OrderView extends OrderListView {
   readonly notes: string | null;
+  /** The gift wrap the shopper picked, as the storefront names it. */
+  readonly giftWrapType: string | null;
+  /** Storefront coupons used; already inside the item prices. */
+  readonly coupons: readonly OrderCoupon[];
   readonly items: readonly OrderItemView[];
   readonly delivery?: DeliverySnapshotView | null;
 }
@@ -144,6 +154,8 @@ export interface OrderVendorGroupItemView {
    * product has none. Never a new image system, never touches storage.
    */
   readonly imageUrl: string | null;
+  /** What the shopper asked for on this line — the vendor has to make it. */
+  readonly options: readonly OrderItemOption[];
 }
 
 /**

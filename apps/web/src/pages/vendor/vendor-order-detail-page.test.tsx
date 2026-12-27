@@ -99,6 +99,20 @@ describe("VendorOrderDetailPage (Vendor Accounts, Phase 7)", () => {
     );
   });
 
+  it("shows the vendor what the shopper asked for on the product", async () => {
+    const base = group();
+    const [item] = base["items"] as Record<string, unknown>[];
+    renderPage(
+      "g1",
+      routedFetch({
+        groups: [
+          group({ items: [{ ...item, options: [{ label: "Engraving", value: "Rania" }] }] }),
+        ],
+      }),
+    );
+    expect(await screen.findByText("Rania")).toBeInTheDocument();
+  });
+
   it("shows a placeholder when the item has no image", async () => {
     renderPage(
       "g1",
