@@ -18,6 +18,12 @@ export interface CatalogVariant {
   readonly isPlaceholder: boolean;
 }
 
+/** The price a variant ended up with, and whether this call is what set it. */
+export interface WholesaleCostResult {
+  readonly applied: boolean;
+  readonly wholesaleCostMinor: number;
+}
+
 export interface CatalogProductInput {
   readonly name: string;
   readonly description?: string | null;
@@ -65,6 +71,16 @@ export interface ProductsCatalogPort {
     variantId: string,
     data: CatalogVariantInput,
   ): Promise<CatalogVariant>;
+  /**
+   * Gives a variant its first wholesale price; one already set is never
+   * overwritten, and comes back with `applied: false`.
+   * @throws when the variant does not exist in this tenant.
+   */
+  setMissingWholesaleCost(
+    principal: RequestPrincipal,
+    variantId: string,
+    wholesaleCostMinor: number,
+  ): Promise<WholesaleCostResult>;
 }
 
 /** DI token for {@link ProductsCatalogPort}. */

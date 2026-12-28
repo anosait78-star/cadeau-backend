@@ -293,6 +293,29 @@ export class ProductsRepository implements ProductsRepositoryPort {
     });
   }
 
+  async setMissingWholesaleCost(
+    actor: WriteActor,
+    variantId: string,
+    wholesaleCostMinor: number,
+  ): Promise<{ readonly applied: boolean; readonly variant: ProductVariantView } | null> {
+    return this.tenantTx(actor.companyId, async (tx) => {
+      const where = { id: variantId, companyId: actor.companyId };
+      // The null check is part of the write, so two people pricing the same
+      // product at once cannot both win.
+      const { count } = await tx.productVariant.updateMany({
+        where: { ...where, wholesaleCostMinor: null },
+        data: stampForUpdate(actor, {
+          wholesaleCostMinor: BigInt(wholesaleCostMinor),
+        }) as Prisma.ProductVariantUncheckedUpdateManyInput,
+      });
+      if (count > 0) {
+        await this.completePendingVendorPricing(tx, actor, variantId, wholesaleCostMinor);
+      }
+      const row = await tx.productVariant.findFirst({ where, select: VARIANT_SELECT });
+      return row === null ? null : { applied: count > 0, variant: this.toVariantView(row) };
+    });
+  }
+
   // ---- internals -----------------------------------------------------------
 
   /**

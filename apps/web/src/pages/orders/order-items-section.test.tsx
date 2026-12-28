@@ -39,10 +39,13 @@ const line = (warehouseId: string, warehouseName: string) => ({
   warehouseName,
   isVendor: true,
   vendorStatus: "new",
+  needsWholesalePrice: false,
 });
 
 describe("OrderItemsSection", () => {
   let transferable: boolean;
+  let unpriced: boolean;
+  let priced: () => Response;
   let imageUrl: string | null;
   let transfer: () => Response;
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -51,14 +54,23 @@ describe("OrderItemsSection", () => {
 
   beforeEach(() => {
     transferable = true;
+    unpriced = false;
+    priced = () => json(200, { applied: true, wholesaleCostMinor: 9550 });
     imageUrl = null;
     transfer = () => json(200, { transferable: true, data: [line("wB", "Store B")] });
     fetchMock = vi.fn((input: string | URL) => {
       const url = String(input);
       if (url.endsWith("/item-vendors"))
         return Promise.resolve(
-          json(200, { transferable, data: [{ ...line("wA", "Store A"), imageUrl }] }),
+          json(200, {
+            transferable,
+            data: [{ ...line("wA", "Store A"), imageUrl, needsWholesalePrice: unpriced }],
+          }),
         );
+      if (url.endsWith("/items/i1/wholesale-price")) {
+        unpriced = false;
+        return Promise.resolve(priced());
+      }
       if (url.endsWith("/transfer-options"))
         return Promise.resolve(
           json(200, {
@@ -123,6 +135,46 @@ describe("OrderItemsSection", () => {
     show();
     expect(await screen.findByText("Store A")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "productImage.enlarge" })).not.toBeInTheDocument();
+  });
+
+  it("prices a product that has none, even after shipping, then stops asking", async () => {
+    unpriced = true;
+    transferable = false;
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: /orders.wholesale.action/ }));
+    const save = screen.getByRole("button", { name: "orders.wholesale.save" });
+    expect(save).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("spinbutton")).toHaveFocus());
+    await userEvent.type(screen.getByRole("spinbutton"), "0");
+    expect(save).toBeDisabled();
+    await userEvent.clear(screen.getByRole("spinbutton"));
+    await userEvent.type(screen.getByRole("spinbutton"), "151");
+    expect(screen.getByText("orders.transfer.overPrice")).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole("spinbutton"));
+    await userEvent.type(screen.getByRole("spinbutton"), "95.5");
+    await userEvent.click(save);
+
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith("orders.wholesale.done"));
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/wholesale-price"));
+    expect(JSON.parse((call?.[1] as RequestInit).body as string)).toEqual({ unitCostMinor: 9550 });
+    await waitFor(() =>
+      expect(screen.queryByText("orders.wholesale.missing")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("says a price was already there instead of claiming it saved", async () => {
+    unpriced = true;
+    priced = () => json(200, { applied: false, wholesaleCostMinor: 7000 });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: /orders.wholesale.action/ }));
+    await userEvent.type(screen.getByRole("spinbutton"), "95{Enter}");
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith("orders.wholesale.already"));
+  });
+
+  it("asks for no price when the product has one", async () => {
+    show();
+    expect(await screen.findByText("Store A")).toBeInTheDocument();
+    expect(screen.queryByText("orders.wholesale.missing")).not.toBeInTheDocument();
   });
 
   it("moves a product to another vendor at the price typed", async () => {

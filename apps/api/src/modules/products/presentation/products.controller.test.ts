@@ -82,6 +82,7 @@ describe("ProductsController", () => {
       listVariants: vi.fn(),
       createVariant: vi.fn(),
       updateVariant: vi.fn(),
+      setMissingWholesaleCost: vi.fn(),
       findVariantBySku: vi.fn(),
       importProducts: vi.fn(),
     };

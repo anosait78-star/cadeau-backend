@@ -5,6 +5,7 @@ import type { RequestPrincipal } from "../../../shared/auth/authenticated-reques
 import { STOREFRONT_SYNC_SESSION } from "../../../shared/auth/system-principal";
 import { AppException } from "../../../shared/errors/app-exception";
 import type { OrderListView, OrderView, StatusChangeResult } from "../domain/order.entity";
+import type { ProductsCatalogPort } from "../../../shared/contracts/products-catalog.port";
 import type { OrdersAuditPort } from "../domain/orders-audit.port";
 import type { OrdersRepositoryPort } from "../domain/orders-repository.port";
 import {
@@ -99,6 +100,7 @@ interface Harness {
   audit: { record: ReturnType<typeof vi.fn> };
   events: { publish: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> };
   access: { resolve: ReturnType<typeof vi.fn> };
+  products: { setMissingWholesaleCost: ReturnType<typeof vi.fn> };
 }
 
 function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
@@ -128,6 +130,7 @@ function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
       .mockResolvedValue({ data: [], page: { limit: 25, nextCursor: null, hasMore: false } }),
     listVendorGroups: vi.fn().mockResolvedValue([]),
     listItemVendors: vi.fn().mockResolvedValue({ transferable: true, items: [] }),
+    listProcessingProducts: vi.fn().mockResolvedValue({}),
     transferOptions: vi.fn().mockResolvedValue({ currentUnitCostMinor: 9000, targets: [] }),
     transferItem: vi.fn().mockResolvedValue(MOVED),
     findVendorWarehouseId: vi.fn().mockResolvedValue(null),
@@ -146,14 +149,18 @@ function makeHarness(features: string[] = ["orders", "inventory"]): Harness {
     resolve: vi.fn().mockResolvedValue({ features, permissions: ["orders.assign"] }),
   };
   const clock = { now: (): number => 1_700_000_000_000 };
+  const products = {
+    setMissingWholesaleCost: vi.fn().mockResolvedValue({ applied: true, wholesaleCostMinor: 9000 }),
+  };
   const service = new OrdersService(
     repo as unknown as OrdersRepositoryPort,
     audit as unknown as OrdersAuditPort,
     events,
     clock,
     access as unknown as AccessResolverService,
+    products as unknown as ProductsCatalogPort,
   );
-  return { service, repo, audit, events, access };
+  return { service, repo, audit, events, access, products };
 }
 
 describe("OrdersService", () => {
@@ -166,6 +173,45 @@ describe("OrdersService", () => {
     await expect(h.service.list(principal({ companyId: null }), {})).rejects.toBeInstanceOf(
       AppException,
     );
+  });
+
+  it("lists processing products company-wide, or only the caller's own orders", async () => {
+    await h.service.listProcessingProducts(principal());
+    expect(h.repo.listProcessingProducts).toHaveBeenLastCalledWith(COMPANY, null);
+    h.access.resolve.mockResolvedValueOnce({ features: ["orders"], permissions: ["orders.read"] });
+    await h.service.listProcessingProducts(principal());
+    expect(h.repo.listProcessingProducts).toHaveBeenLastCalledWith(COMPANY, USER);
+  });
+
+  describe("setItemWholesalePrice", () => {
+    const line = (isVendor: boolean) => ({
+      transferable: false,
+      items: [{ orderItemId: "i1", isVendor }],
+    });
+
+    it("prices a vendor line's product", async () => {
+      h.repo.listItemVendors.mockResolvedValueOnce(line(true));
+      expect(await h.service.setItemWholesalePrice(principal(), ORDER, "i1", 9000)).toEqual({
+        applied: true,
+        wholesaleCostMinor: 9000,
+      });
+      expect(h.products.setMissingWholesaleCost).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: USER }),
+        "v1",
+        9000,
+      );
+    });
+
+    it("refuses the company's own product, and an unknown line", async () => {
+      h.repo.listItemVendors.mockResolvedValueOnce(line(false));
+      await expect(
+        h.service.setItemWholesalePrice(principal(), ORDER, "i1", 9000),
+      ).rejects.toMatchObject({ status: 422 });
+      await expect(
+        h.service.setItemWholesalePrice(principal(), ORDER, "i9", 9000),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(h.products.setMissingWholesaleCost).not.toHaveBeenCalled();
+    });
   });
 
   describe("transferItem", () => {

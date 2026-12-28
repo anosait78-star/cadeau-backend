@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from "@nestjs/common";
 import type { KeysetPage } from "@cadeau/database";
 import type { RequestPrincipal } from "../../../shared/auth/authenticated-request";
+import type { WholesaleCostResult } from "../../../shared/contracts/products-catalog.port";
 import { AppErrors, AppException } from "../../../shared/errors/app-exception";
 import { withErrorMapping } from "../../../shared/errors/with-error-mapping";
 import { EVENT_BUS, type EventBusPort } from "../../../shared/events/event-bus.port";
@@ -213,6 +214,27 @@ export class ProductsService {
     await this.auditVariant(companyId, principal.userId, "product.variant_updated", variant);
     await this.emitProduct(companyId, principal.userId, "product.updated", productId);
     return variant;
+  }
+
+  /** See {@link ProductsCatalogPort.setMissingWholesaleCost}. */
+  async setMissingWholesaleCost(
+    principal: RequestPrincipal,
+    variantId: string,
+    wholesaleCostMinor: number,
+  ): Promise<WholesaleCostResult> {
+    const companyId = this.requireTenant(principal);
+    const result = await this.repo.setMissingWholesaleCost(
+      { companyId, actorId: principal.userId },
+      variantId,
+      wholesaleCostMinor,
+    );
+    if (result === null) throw AppErrors.notFound("Variant not found.");
+    const { applied, variant } = result;
+    if (applied) {
+      await this.auditVariant(companyId, principal.userId, "product.variant_updated", variant);
+      await this.emitProduct(companyId, principal.userId, "product.updated", variant.productId);
+    }
+    return { applied, wholesaleCostMinor: variant.wholesaleCostMinor ?? wholesaleCostMinor };
   }
 
   /**

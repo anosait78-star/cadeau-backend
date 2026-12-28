@@ -47,6 +47,8 @@ lists with deep-linking, and a pivotal `collectedAmount`. Follows
 | GET    | `/v1/orders/{orderId}/item-vendors`                    | Who fulfils each line, and whether lines may still move (`transferable`).                                 | `orders.read`                   |
 | GET    | `/v1/orders/{orderId}/items/{itemId}/transfer-options` | Where a line can move, and what its vendor is paid today.                                                 | `orders.manage`                 |
 | POST   | `/v1/orders/{orderId}/items/{itemId}/transfer`         | Move a line to another vendor (`toWarehouseId`, `unitCostMinor`, `reason`).                               | `orders.manage`                 |
+| POST   | `/v1/orders/{orderId}/items/{itemId}/wholesale-price`  | Give a vendor line's product its first wholesale price; never overwrites one.                             | `orders.manage`                 |
+| GET    | `/v1/orders/processing-products`                       | Every product the `processing` orders need, by vendor. No prices, no customer data.                       | `orders.read`                   |
 | POST   | `/v1/orders/{orderId}/vendor-groups/{groupId}/status`  | Set any vendor group's status, in either direction — the manager-level correction of a vendor's own move. | `orders.vendor_groups.override` |
 
 **Plus** on the customers module (the inherited EPIC-10 debt, decision D5):

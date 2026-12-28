@@ -1,6 +1,6 @@
 import { OrderItemOptions } from "@/components/order-item-options/order-item-options";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowLeftRight, Package, Store } from "lucide-react";
+import { ArrowLeftRight, Package, Store, Tag } from "lucide-react";
 import { PermissionGate } from "@/components/access/permission-gate";
 import { StatusBadge } from "@/components/status-badge/status-badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { useIsDesktop } from "@/hooks/use-media-query";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { ApiError } from "@/lib/api-client";
 import { formatMoney } from "@/lib/format-money";
+import { WholesalePriceDialog } from "./wholesale-price-dialog";
 
 type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
 
@@ -60,6 +61,7 @@ export function OrderItemsSection({
   const [vendors, setVendors] = useState<OrderItemVendors | null>(null);
   const [failed, setFailed] = useState(false);
   const [moving, setMoving] = useState<OrderItem | null>(null);
+  const [pricing, setPricing] = useState<OrderItem | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setFailed(false);
@@ -160,10 +162,56 @@ export function OrderItemsSection({
                   {transferButton(item)}
                 </div>
               )}
+              {vendor?.needsWholesalePrice === true ? (
+                <div
+                  className={
+                    isDesktop
+                      ? "flex items-center justify-between gap-3 ps-[3.25rem]"
+                      : "flex flex-col gap-2.5 rounded-xl bg-warning/10 p-3"
+                  }
+                >
+                  <StatusBadge tone="warning" label={t("orders.wholesale.missing")} />
+                  <PermissionGate permission="orders.manage">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className={isDesktop ? "shrink-0" : "min-h-11 w-full"}
+                      aria-label={`${t("orders.wholesale.action")}: ${item.nameSnapshot}`}
+                      onClick={() => setPricing(item)}
+                    >
+                      <Tag aria-hidden className="h-4 w-4" />
+                      {t("orders.wholesale.action")}
+                    </Button>
+                  </PermissionGate>
+                </div>
+              ) : null}
             </li>
           );
         })}
       </ul>
+      {pricing === null ? null : (
+        <WholesalePriceDialog
+          orderId={detail.id}
+          item={pricing}
+          vendorName={vendorOf(pricing)?.warehouseName ?? t("orders.transfer.noVendor")}
+          isDesktop={isDesktop}
+          locale={locale}
+          t={t}
+          onClose={() => setPricing(null)}
+          onDone={(result) => {
+            setPricing(null);
+            onNotify(
+              result.applied
+                ? t("orders.wholesale.done")
+                : t("orders.wholesale.already", {
+                    price: formatMoney(result.wholesaleCostMinor, locale),
+                  }),
+            );
+            // The same product may be on another line of this order.
+            void load();
+          }}
+        />
+      )}
       {moving === null ? null : (
         <TransferDialog
           orderId={detail.id}

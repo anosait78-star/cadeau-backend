@@ -26,6 +26,8 @@ import type {
   OrderVendorGroupView,
   OrderView,
 } from "../../domain/order.entity";
+import type { ProcessingProductsView } from "../../domain/processing-products";
+import type { WholesaleCostResult } from "../../../../shared/contracts/products-catalog.port";
 import type { OrderItemVendorsView, TransferOptionsView } from "../../domain/vendor-transfer";
 import {
   FOLLOW_UP_STATES,
@@ -291,6 +293,14 @@ export class TransferOrderItemDto {
   @IsString()
   @MaxLength(500)
   reason?: string | null;
+}
+
+/** The first wholesale price of an order line's product. */
+export class SetItemWholesalePriceDto {
+  @ApiProperty({ example: 9000, description: "Per unit, minor units." })
+  @IsInt()
+  @Min(1)
+  unitCostMinor!: number;
 }
 
 /** Assign payload. `assigneeId: null` unassigns. */
@@ -756,6 +766,66 @@ export class OrderItemVendorDto {
   isVendor!: boolean;
   @ApiProperty({ nullable: true, enum: VENDOR_GROUP_STATUSES })
   vendorStatus!: string | null;
+  @ApiProperty({ description: "A vendor's line whose product has no wholesale price." })
+  needsWholesalePrice!: boolean;
+}
+
+/** The price a product ended up with. */
+export class ItemWholesalePriceDto {
+  @ApiProperty({ description: "False when it already had a price, which is left as it was." })
+  applied!: boolean;
+  @ApiProperty({ example: 9000 })
+  wholesaleCostMinor!: number;
+
+  static from(view: WholesaleCostResult): ItemWholesalePriceDto {
+    return Object.assign(new ItemWholesalePriceDto(), view);
+  }
+}
+
+/** One order asking for a product. */
+export class ProcessingProductOrderDto {
+  @ApiProperty({ format: "uuid" })
+  orderId!: string;
+  @ApiProperty({ example: 1042 })
+  orderNumber!: number;
+  @ApiProperty({ example: 2 })
+  quantity!: number;
+  @ApiProperty({ type: [OrderItemOptionDto] })
+  options!: OrderItemOptionDto[];
+}
+
+/** One product to prepare at one warehouse, across every order asking for it. */
+export class ProcessingProductDto {
+  @ApiProperty({ format: "uuid" })
+  variantId!: string;
+  @ApiProperty()
+  name!: string;
+  @ApiProperty({ nullable: true })
+  imageUrl!: string | null;
+  @ApiProperty({ format: "uuid", nullable: true })
+  warehouseId!: string | null;
+  @ApiProperty({ nullable: true })
+  warehouseName!: string | null;
+  @ApiProperty({ description: "False for the company's own warehouse." })
+  isVendor!: boolean;
+  @ApiProperty({ example: 3 })
+  quantity!: number;
+  @ApiProperty({ type: [ProcessingProductOrderDto] })
+  orders!: ProcessingProductOrderDto[];
+}
+
+/** Everything the `processing` orders need. No prices, no customer. */
+export class ProcessingProductsDto {
+  @ApiProperty({ example: 16 })
+  orderCount!: number;
+  @ApiProperty({ example: 44 })
+  unitCount!: number;
+  @ApiProperty({ type: [ProcessingProductDto] })
+  products!: ProcessingProductDto[];
+
+  static from(view: ProcessingProductsView): ProcessingProductsDto {
+    return Object.assign(new ProcessingProductsDto(), view);
+  }
 }
 
 /** Who fulfils each line, and whether lines may still change vendor. */

@@ -11,6 +11,7 @@ import type {
   StatusChangeResult,
 } from "./order.entity";
 import type { ParsedOrderListQuery } from "./list-query";
+import type { ProcessingProductsView } from "./processing-products";
 import type {
   OrderItemVendorsView,
   TransferItemInput,
@@ -257,6 +258,12 @@ export interface OrdersRepositoryPort {
 
   /** Who fulfils each line, and whether lines may still move. `null` = no such order. */
   listItemVendors(companyId: string, orderId: string): Promise<OrderItemVendorsView | null>;
+
+  /** Every line of every `processing` order (one assignee's, when given), totalled by product. */
+  listProcessingProducts(
+    companyId: string,
+    assigneeId: string | null,
+  ): Promise<ProcessingProductsView>;
 
   /** Where one line can be moved to. `null` = no such line on that order. */
   transferOptions(

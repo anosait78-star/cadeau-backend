@@ -109,6 +109,16 @@ export interface ProductsRepositoryPort {
   ): Promise<ProductVariantView | null>;
 
   /**
+   * Set a wholesale price only where there is none, completing the vendor
+   * ledger rows waiting for it. `null` = no such variant.
+   */
+  setMissingWholesaleCost(
+    actor: WriteActor,
+    variantId: string,
+    wholesaleCostMinor: number,
+  ): Promise<{ readonly applied: boolean; readonly variant: ProductVariantView } | null>;
+
+  /**
    * Find a variant by its exact `sku` within a tenant (storefront-integration
    * ingestion §D8: the ingested `sku` must match an existing variant). `null`
    * when no active variant carries that SKU in this company.

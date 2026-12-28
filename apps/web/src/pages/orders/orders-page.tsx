@@ -1,4 +1,4 @@
-import { Download, MoreHorizontal, Plus, Printer, ShoppingCart } from "lucide-react";
+import { Download, MoreHorizontal, Package, Plus, Printer, ShoppingCart } from "lucide-react";
 import { DeleteTestOrderButton } from "@/features/orders/delete-test-order-button";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -68,6 +68,7 @@ import {
 } from "./orders-detail-sections";
 import { downloadCsv, ordersToCsv } from "./orders-export";
 import { OrdersBoard } from "./orders-board";
+import { ProcessingProductsDialog } from "./processing-products-dialog";
 import { OrdersMobileStatusBar } from "./orders-mobile-status-bar";
 import { OrdersFilterBar } from "./orders-filter-bar";
 import { TRANSITIONS } from "./orders-row-actions";
@@ -150,6 +151,17 @@ function OrdersScreen(): ReactNode {
   const [labelsById, setLabelsById] = useState<Map<string, OrderLabel>>(new Map());
   const [selectedOrder, setSelectedOrder] = useState<OrderListItem | null>(null);
 
+  const [showingProducts, setShowingProducts] = useState(false);
+
+  /** Opens an order that may not be on the loaded page. */
+  const openOrder = useCallback((orderId: string): void => {
+    void getOrder(orderId)
+      .then((detail) => setSelectedOrder(toListItem(detail)))
+      .catch(() => {
+        // Deleted, or not in this company — nothing to open.
+      });
+  }, []);
+
   // A deep link into one order (e.g. an `@` mention in a vendor conversation,
   // EPIC-17, or a Web Push tap — `apps/web/public/sw.js`'s `notificationUrl`).
   // Fetched directly rather than found in the loaded list/board page, which may
@@ -161,12 +173,8 @@ function OrdersScreen(): ReactNode {
     const next = new URLSearchParams(searchParams);
     next.delete("orderId");
     setSearchParams(next, { replace: true });
-    void getOrder(orderId)
-      .then((detail) => setSelectedOrder(toListItem(detail)))
-      .catch(() => {
-        // Deleted, or not in this company — nothing to open.
-      });
-  }, [searchParams, setSearchParams]);
+    openOrder(orderId);
+  }, [searchParams, setSearchParams, openOrder]);
 
   // Shipments are always created one order at a time (no bulk shipping) — set
   // when exactly one row is selected and "Create shipment" is clicked.
@@ -615,6 +623,18 @@ function OrdersScreen(): ReactNode {
     return state.items.find((o) => o.id === id) ?? null;
   }, [state, selection.selectedIds]);
 
+  const allProductsButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      className="mt-2 min-h-11 w-full lg:min-h-0"
+      onClick={() => setShowingProducts(true)}
+    >
+      <Package className="h-4 w-4" aria-hidden="true" />
+      {t("orders.allProducts.action")}
+    </Button>
+  );
+
   return (
     // The page gutter on mobile belongs to the shell (`.mobile-main`); adding
     // one here too would double it.
@@ -741,6 +761,22 @@ function OrdersScreen(): ReactNode {
         </div>
       )}
 
+      {!isDesktop && !mobileSelectionMode && status === "processing" && (counts[status] ?? 0) > 0
+        ? allProductsButton
+        : null}
+
+      {showingProducts ? (
+        <ProcessingProductsDialog
+          locale={locale}
+          t={t}
+          onClose={() => setShowingProducts(false)}
+          onOpenOrder={(orderId) => {
+            setShowingProducts(false);
+            openOrder(orderId);
+          }}
+        />
+      ) : null}
+
       <PermissionGate permission="orders.manage">
         <Modal
           open={creating}
@@ -809,6 +845,9 @@ function OrdersScreen(): ReactNode {
             <OrdersBoard
               orders={visibleRows}
               counts={counts}
+              columnAction={(column) =>
+                column === "processing" && (counts[column] ?? 0) > 0 ? allProductsButton : null
+              }
               draggingId={draggingId}
               dragProps={dragProps}
               dropTarget={dropTarget}

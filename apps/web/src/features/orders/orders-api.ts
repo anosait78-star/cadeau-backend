@@ -426,6 +426,54 @@ export interface OrderItemVendor {
   /** False for the company's own warehouse. */
   readonly isVendor: boolean;
   readonly vendorStatus: string | null;
+  /** A vendor's line whose product has no wholesale price. */
+  readonly needsWholesalePrice: boolean;
+}
+
+/** One product to prepare at one warehouse, across every order asking for it. */
+export interface ProcessingProduct {
+  readonly variantId: string;
+  readonly name: string;
+  readonly imageUrl: string | null;
+  readonly warehouseId: string | null;
+  readonly warehouseName: string | null;
+  readonly isVendor: boolean;
+  readonly quantity: number;
+  readonly orders: readonly {
+    readonly orderId: string;
+    readonly orderNumber: number;
+    readonly quantity: number;
+    readonly options: readonly OrderItemOption[];
+  }[];
+}
+
+export interface ProcessingProducts {
+  readonly orderCount: number;
+  readonly unitCount: number;
+  readonly products: readonly ProcessingProduct[];
+}
+
+/** `GET /orders/processing-products` — what every `processing` order still needs. */
+export function listProcessingProducts(): Promise<ProcessingProducts> {
+  return apiFetch<ProcessingProducts>("/orders/processing-products");
+}
+
+export interface ItemWholesalePrice {
+  /** False = it already had a price, which was left alone. */
+  readonly applied: boolean;
+  readonly wholesaleCostMinor: number;
+}
+
+/** `POST …/items/{itemId}/wholesale-price` — a product's first price. `orders.manage`. */
+export function setOrderItemWholesalePrice(
+  orderId: string,
+  itemId: string,
+  unitCostMinor: number,
+): Promise<ItemWholesalePrice> {
+  return apiFetch<ItemWholesalePrice>(`/orders/${orderId}/items/${itemId}/wholesale-price`, {
+    method: "POST",
+    body: { unitCostMinor },
+  });
 }
 
 export interface OrderItemVendors {

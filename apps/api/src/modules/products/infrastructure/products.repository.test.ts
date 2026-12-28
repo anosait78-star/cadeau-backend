@@ -343,6 +343,32 @@ describe("ProductsRepository — update, archive, variants", () => {
     expect(executeRaw.mock.calls[0]).toEqual(expect.arrayContaining([9000n, ACTOR, COMPANY, "v1"]));
   });
 
+  it("setMissingWholesaleCost only fills an empty price, completing the rows waiting for it", async () => {
+    const { repo, models, executeRaw } = makeRepo();
+    const actor = { companyId: COMPANY, actorId: ACTOR };
+    models.productVariant.updateMany.mockResolvedValueOnce({ count: 1 });
+    models.productVariant.findFirst.mockResolvedValueOnce(
+      variantRow({ wholesaleCostMinor: 9000n }),
+    );
+    expect(await repo.setMissingWholesaleCost(actor, "v1", 9000)).toMatchObject({ applied: true });
+    expect(models.productVariant.updateMany.mock.calls[0]?.[0].where).toEqual({
+      id: "v1",
+      companyId: COMPANY,
+      wholesaleCostMinor: null,
+    });
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+
+    models.productVariant.updateMany.mockResolvedValueOnce({ count: 0 });
+    models.productVariant.findFirst.mockResolvedValueOnce(
+      variantRow({ wholesaleCostMinor: 7000n }),
+    );
+    expect(await repo.setMissingWholesaleCost(actor, "v1", 9000)).toMatchObject({
+      applied: false,
+      variant: { wholesaleCostMinor: 7000 },
+    });
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+  });
+
   it("updateVariant clears a wholesale cost without touching the vendor ledger", async () => {
     const { repo, models, executeRaw } = makeRepo();
     models.productVariant.updateMany.mockResolvedValueOnce({ count: 1 });

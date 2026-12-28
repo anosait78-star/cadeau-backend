@@ -53,6 +53,8 @@ export interface OrderItemVendorView {
   readonly isVendor: boolean;
   /** The vendor's progress on this order; null when they have no group on it. */
   readonly vendorStatus: string | null;
+  /** A vendor's line nobody has priced: it is owed, and costed, at zero. */
+  readonly needsWholesalePrice: boolean;
 }
 
 export interface OrderItemVendorsView {

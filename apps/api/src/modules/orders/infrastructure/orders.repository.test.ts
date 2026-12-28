@@ -1394,10 +1394,12 @@ describe("OrdersRepository — moving a line to another vendor", () => {
 
   it("names each line's vendor, falling back to the order's own warehouse", async () => {
     const { repo, models } = makeRepo();
+    const unpriced = { vendorUnitCostMinor: null, variant: { wholesaleCostMinor: null } };
     models.order.findFirst.mockResolvedValueOnce({ status: "ready", warehouseId: "wOwn" });
     models.orderItem.findMany.mockResolvedValueOnce([
-      { id: "i1", variantId: "v1", warehouseId: "wA" },
-      { id: "i2", variantId: "v2", warehouseId: null },
+      { id: "i1", variantId: "v1", warehouseId: "wA", ...unpriced },
+      { id: "i2", variantId: "v2", warehouseId: null, ...unpriced },
+      { id: "i3", variantId: "v1", warehouseId: "wA", ...unpriced, vendorUnitCostMinor: 5n },
     ]);
     models.warehouse.findMany
       .mockResolvedValueOnce([
@@ -1418,6 +1420,7 @@ describe("OrdersRepository — moving a line to another vendor", () => {
           warehouseName: "Store A",
           isVendor: true,
           vendorStatus: "processing",
+          needsWholesalePrice: true,
         },
         {
           orderItemId: "i2",
@@ -1426,8 +1429,54 @@ describe("OrdersRepository — moving a line to another vendor", () => {
           warehouseName: "Cadeau",
           isVendor: false,
           vendorStatus: null,
+          needsWholesalePrice: false,
+        },
+        expect.objectContaining({ orderItemId: "i3", needsWholesalePrice: false }),
+      ],
+    });
+  });
+
+  it("lists what every processing order needs, only one person's when asked", async () => {
+    const { repo, models } = makeRepo();
+    models.orderItem.findMany.mockResolvedValueOnce([
+      {
+        variantId: "v1",
+        nameSnapshot: "Mug",
+        quantity: 2,
+        options: [{ label: "Engraving", value: "Rania" }],
+        warehouseId: null,
+        order: { id: "o1", orderNumber: 7n, warehouseId: "wA" },
+      },
+    ]);
+    models.warehouse.findMany
+      .mockResolvedValueOnce([{ id: "wA", name: "Store A" }])
+      .mockResolvedValueOnce([{ id: "wA" }]);
+    expect(await repo.listProcessingProducts(COMPANY, "me")).toEqual({
+      orderCount: 1,
+      unitCount: 2,
+      products: [
+        {
+          variantId: "v1",
+          name: "Mug",
+          imageUrl: null,
+          warehouseId: "wA",
+          warehouseName: "Store A",
+          isVendor: true,
+          quantity: 2,
+          orders: [
+            {
+              orderId: "o1",
+              orderNumber: 7,
+              quantity: 2,
+              options: [{ label: "Engraving", value: "Rania" }],
+            },
+          ],
         },
       ],
+    });
+    expect(models.orderItem.findMany.mock.calls[0]?.[0].where).toEqual({
+      companyId: COMPANY,
+      order: { status: "processing", assigneeId: "me" },
     });
   });
 

@@ -73,6 +73,7 @@ import {
   type TransferOptionsView,
 } from "../domain/vendor-transfer";
 import { parseCoupons } from "../domain/order-coupon";
+import { groupProcessingLines, type ProcessingProductsView } from "../domain/processing-products";
 import { carryOptions, parseItemOptions, type OrderItemOption } from "../domain/order-item-options";
 import { ORDERS_PRISMA_CLIENT } from "./prisma-client.provider";
 import { decrypt, encrypt } from "@cadeau/crypto";
@@ -1005,7 +1006,13 @@ export class OrdersRepository implements OrdersRepositoryPort {
       if (order === null) return null;
       const items = await tx.orderItem.findMany({
         where: { orderId, companyId },
-        select: { id: true, variantId: true, warehouseId: true },
+        select: {
+          id: true,
+          variantId: true,
+          warehouseId: true,
+          vendorUnitCostMinor: true,
+          variant: { select: { wholesaleCostMinor: true } },
+        },
         orderBy: { createdAt: "asc" },
       });
       const imageByVariant = await this.productImagesByVariant(
@@ -1017,6 +1024,7 @@ export class OrdersRepository implements OrdersRepositoryPort {
         id: item.id,
         imageUrl: imageByVariant.get(item.variantId) ?? null,
         warehouseId: effectiveWarehouseOf(item, order.warehouseId),
+        unpriced: (item.vendorUnitCostMinor ?? item.variant.wholesaleCostMinor) === null,
       }));
       const ids = [
         ...new Set(lines.map((l) => l.warehouseId).filter((id): id is string => id !== null)),
@@ -1037,15 +1045,67 @@ export class OrdersRepository implements OrdersRepositoryPort {
           order.status as OrderStatus,
           await this.wasShipped(tx, companyId, orderId),
         ),
-        items: lines.map(({ id, imageUrl, warehouseId }) => ({
+        items: lines.map(({ id, imageUrl, warehouseId, unpriced }) => ({
           orderItemId: id,
           imageUrl,
           warehouseId,
           warehouseName: warehouseId === null ? null : (nameById.get(warehouseId) ?? null),
           isVendor: warehouseId !== null && vendorIds.has(warehouseId),
           vendorStatus: warehouseId === null ? null : (statusById.get(warehouseId) ?? null),
+          needsWholesalePrice: unpriced && warehouseId !== null && vendorIds.has(warehouseId),
         })),
       };
+    });
+  }
+
+  async listProcessingProducts(
+    companyId: string,
+    assigneeId: string | null,
+  ): Promise<ProcessingProductsView> {
+    return this.tenantTx(companyId, async (tx) => {
+      const items = await tx.orderItem.findMany({
+        where: {
+          companyId,
+          order: { status: "processing", ...(assigneeId === null ? {} : { assigneeId }) },
+        },
+        select: {
+          variantId: true,
+          nameSnapshot: true,
+          quantity: true,
+          options: true,
+          warehouseId: true,
+          order: { select: { id: true, orderNumber: true, warehouseId: true } },
+        },
+        orderBy: [{ order: { orderNumber: "asc" } }, { id: "asc" }],
+      });
+      const imageByVariant = await this.productImagesByVariant(tx, companyId, [
+        ...new Set(items.map((i) => i.variantId)),
+      ]);
+      const lines = items.map((item) => ({
+        item,
+        warehouseId: effectiveWarehouseOf(item, item.order.warehouseId),
+      }));
+      const ids = [...new Set(lines.flatMap((l) => l.warehouseId ?? []))];
+      const warehouses = await tx.warehouse.findMany({
+        where: { id: { in: ids }, companyId },
+        select: { id: true, name: true },
+      });
+      const nameById = new Map(warehouses.map((w) => [w.id, w.name]));
+      const vendorIds = await this.vendorWarehouseIds(tx, companyId, ids);
+      return groupProcessingLines(
+        lines.map(({ item, warehouseId }) => ({
+          orderId: item.order.id,
+          orderNumber: Number(item.order.orderNumber),
+          variantId: item.variantId,
+          name: item.nameSnapshot,
+          imageUrl: imageByVariant.get(item.variantId) ?? null,
+          quantity: Number(item.quantity),
+          options: parseItemOptions(item.options),
+          warehouseId,
+          warehouseName: warehouseId === null ? null : (nameById.get(warehouseId) ?? null),
+          isVendor: warehouseId !== null && vendorIds.has(warehouseId),
+        })),
+      );
     });
   }
 

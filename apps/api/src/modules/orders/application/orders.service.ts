@@ -11,6 +11,11 @@ import type {
   OrdersIngestionUpdateInput,
   StorefrontCancelOutcome,
 } from "../../../shared/contracts/orders-ingestion.port";
+import {
+  PRODUCTS_CATALOG,
+  type ProductsCatalogPort,
+  type WholesaleCostResult,
+} from "../../../shared/contracts/products-catalog.port";
 import { CLOCK, type Clock } from "../../../shared/time/clock";
 import type {
   BulkItemResult,
@@ -33,6 +38,7 @@ import type {
   TransferOptionsView,
 } from "../domain/vendor-transfer";
 import { IMPORT_MAX_ROWS, mapImport, parseCsv, type ImportMapping } from "../domain/csv-import";
+import type { ProcessingProductsView } from "../domain/processing-products";
 import { parsePaste, type ParsedDraft } from "../domain/smart-paste";
 import {
   parseOrderListQuery,
@@ -104,6 +110,7 @@ export class OrdersService {
     @Inject(EVENT_BUS) private readonly events: EventBusPort,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly access: AccessResolverService,
+    @Inject(PRODUCTS_CATALOG) private readonly products: ProductsCatalogPort,
   ) {}
 
   async list(
@@ -772,6 +779,44 @@ export class OrdersService {
     const view = await this.repo.listItemVendors(companyId, id);
     if (view === null) throw AppErrors.notFound("Order not found.");
     return view;
+  }
+
+  /**
+   * What every `processing` order still needs, by vendor and product. Ignores
+   * the page's filters on purpose, but not who may see which orders.
+   */
+  async listProcessingProducts(principal: RequestPrincipal): Promise<ProcessingProductsView> {
+    const companyId = this.requireTenant(principal);
+    const seesAll = await this.canSeeAllOrders(principal);
+    return this.repo.listProcessingProducts(companyId, seesAll ? null : principal.userId);
+  }
+
+  /**
+   * Give a vendor line's product its first wholesale price. `orders.manage` is
+   * enough because it can only fill a gap: changing a price that exists stays
+   * with `products.manage`. The price is the product's own, so every unpriced
+   * order of it is settled at once. Allowed after shipping: that is when the
+   * vendor's dues are counted.
+   */
+  async setItemWholesalePrice(
+    principal: RequestPrincipal,
+    id: string,
+    orderItemId: string,
+    unitCostMinor: number,
+  ): Promise<WholesaleCostResult> {
+    const companyId = this.requireTenant(principal);
+    const order = await this.getOne(principal, id);
+    const item = order.items.find((i) => i.id === orderItemId);
+    if (item === undefined) throw AppErrors.notFound("Order item not found.");
+    const vendors = await this.repo.listItemVendors(companyId, id);
+    if (vendors?.items.find((i) => i.orderItemId === orderItemId)?.isVendor !== true) {
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        "UNPROCESSABLE_ENTITY",
+        "سعر الجملة لمنتجات التجار فقط.",
+      );
+    }
+    return this.products.setMissingWholesaleCost(principal, item.variantId, unitCostMinor);
   }
 
   /** Where one line can go, and what its vendor is paid for it today. */

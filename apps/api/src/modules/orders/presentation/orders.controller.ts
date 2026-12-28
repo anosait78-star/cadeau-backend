@@ -41,7 +41,10 @@ import {
   ImportResultDto,
   OrderActivityListDto,
   OrderDto,
+  ItemWholesalePriceDto,
   OrderItemVendorsDto,
+  ProcessingProductsDto,
+  SetItemWholesalePriceDto,
   OrderListDto,
   OrderMonthlyNumbersDto,
   OrderStatusCountsDto,
@@ -123,6 +126,20 @@ export class OrdersController {
     @Query("ids") ids: string | undefined,
   ): Promise<OrderMonthlyNumbersDto> {
     return OrderMonthlyNumbersDto.from(await this.service.monthlyNumbers(principal, ids));
+  }
+
+  // Before any `:orderId` route, like `monthly-numbers`.
+  @Get("processing-products")
+  @RequireCapability({ feature: ORDERS_FEATURE, permission: "orders.read" })
+  @ApiOperation({
+    summary: "Every product the processing orders need, by vendor",
+    operationId: "listProcessingProducts",
+  })
+  @ApiOkResponse({ type: ProcessingProductsDto })
+  async processingProducts(
+    @CurrentUser() principal: RequestPrincipal,
+  ): Promise<ProcessingProductsDto> {
+    return ProcessingProductsDto.from(await this.service.listProcessingProducts(principal));
   }
 
   @Post()
@@ -370,6 +387,27 @@ export class OrdersController {
   ): Promise<OrderItemVendorsDto> {
     return OrderItemVendorsDto.from(
       await this.service.transferItem(principal, orderId, itemId, body),
+    );
+  }
+
+  @Post(":orderId/items/:itemId/wholesale-price")
+  @HttpCode(HttpStatus.OK)
+  @RequireCapability({ feature: ORDERS_FEATURE, permission: "orders.manage" })
+  @ApiOperation({
+    summary: "Give a vendor line's product its first wholesale price",
+    description:
+      "Set on the product itself, so it settles every unpriced order of it. A price that already exists is left as it was (`applied: false`).",
+    operationId: "setOrderItemWholesalePrice",
+  })
+  @ApiOkResponse({ type: ItemWholesalePriceDto })
+  async setItemWholesalePrice(
+    @CurrentUser() principal: RequestPrincipal,
+    @Param("orderId", ParseUUIDPipe) orderId: string,
+    @Param("itemId", ParseUUIDPipe) itemId: string,
+    @Body() body: SetItemWholesalePriceDto,
+  ): Promise<ItemWholesalePriceDto> {
+    return ItemWholesalePriceDto.from(
+      await this.service.setItemWholesalePrice(principal, orderId, itemId, body.unitCostMinor),
     );
   }
 

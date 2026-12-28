@@ -77,6 +77,7 @@ function makeHarness(): Harness {
     listVariants: vi.fn(),
     createVariant: vi.fn(),
     updateVariant: vi.fn(),
+    setMissingWholesaleCost: vi.fn(),
     findVariantBySku: vi.fn(),
     findVendorWarehouseId: vi.fn(),
     listForWarehouse: vi.fn().mockResolvedValue([]),
@@ -268,6 +269,39 @@ describe("ProductsService writes", () => {
     expect(h.events.publish).toHaveBeenCalledWith(
       expect.objectContaining({ type: "product.updated", payload: { productId: "p1" } }),
     );
+  });
+});
+
+describe("ProductsService.setMissingWholesaleCost", () => {
+  it("audits and announces a price it set, and stays silent about one already there", async () => {
+    const h = makeHarness();
+    h.repo.setMissingWholesaleCost.mockResolvedValueOnce({
+      applied: false,
+      variant: variant("v1", { wholesaleCostMinor: 7000 }),
+    });
+    expect(await h.service.setMissingWholesaleCost(principal(), "v1", 9000)).toEqual({
+      applied: false,
+      wholesaleCostMinor: 7000,
+    });
+    expect(h.audit.record).not.toHaveBeenCalled();
+
+    h.repo.setMissingWholesaleCost.mockResolvedValueOnce({
+      applied: true,
+      variant: variant("v1", { wholesaleCostMinor: 9000 }),
+    });
+    expect(await h.service.setMissingWholesaleCost(principal(), "v1", 9000)).toEqual({
+      applied: true,
+      wholesaleCostMinor: 9000,
+    });
+    expect(h.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "product.variant_updated", entityId: "v1" }),
+    );
+    expect(h.events.publish).toHaveBeenCalledTimes(1);
+
+    h.repo.setMissingWholesaleCost.mockResolvedValueOnce(null);
+    await expect(h.service.setMissingWholesaleCost(principal(), "v9", 9000)).rejects.toMatchObject({
+      status: 404,
+    });
   });
 });
 

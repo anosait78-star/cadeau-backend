@@ -150,6 +150,7 @@ function useDragToPan(): RefObject<HTMLDivElement | null> {
 export function OrdersBoard({
   orders,
   counts,
+  columnAction,
   draggingId,
   dragProps,
   dropTarget,
@@ -170,6 +171,8 @@ export function OrdersBoard({
   readonly orders: readonly OrderListItem[];
   /** Live per-status totals from the counts endpoint — not the loaded length. */
   readonly counts: Readonly<Record<string, number>>;
+  /** Something extra in one column's header. */
+  readonly columnAction?: (status: OrderStatus) => ReactNode;
   readonly draggingId: string | null;
   readonly dragProps: (order: OrderListItem) => StatusDragProps;
   readonly dropTarget: (status: OrderStatus) => StatusDropTarget;
@@ -211,6 +214,7 @@ export function OrdersBoard({
           status={status}
           orders={byStatus[status]}
           count={counts[status] ?? byStatus[status].length}
+          action={columnAction?.(status)}
           draggingId={draggingId}
           dragProps={dragProps}
           drop={dropTarget(status)}
@@ -237,6 +241,7 @@ function OrderStatusColumn({
   status,
   orders,
   count,
+  action,
   draggingId,
   dragProps,
   drop,
@@ -257,6 +262,7 @@ function OrderStatusColumn({
   readonly status: OrderStatus;
   readonly orders: readonly OrderListItem[];
   readonly count: number;
+  readonly action: ReactNode;
   readonly draggingId: string | null;
   readonly dragProps: (order: OrderListItem) => StatusDragProps;
   readonly drop: StatusDropTarget;
@@ -316,6 +322,7 @@ function OrderStatusColumn({
             {count}
           </span>
         </CardTitle>
+        {action}
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col gap-2 p-2.5">

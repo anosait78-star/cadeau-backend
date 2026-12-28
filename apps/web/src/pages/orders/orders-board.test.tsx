@@ -201,6 +201,36 @@ const transitionCalls = (): unknown[] =>
   fetchMock.mock.calls.filter(([u]) => String(u).match(/\/orders\/o1\/status$/) !== null);
 
 describe("OrdersPage — desktop board", () => {
+  it("opens every processing product from that column alone, then an order from it", async () => {
+    orderStatus = "processing";
+    const base = fetchMock.getMockImplementation() as typeof fetch;
+    fetchMock.mockImplementation((input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/orders/status-counts")) {
+        return Promise.resolve(json(200, { counts: { processing: 1, new: 1 } }));
+      }
+      if (url.includes("/orders/processing-products")) {
+        const orders = [{ orderId: "o1", orderNumber: 1042, quantity: 2, options: [] }];
+        const mug = { variantId: "v1", name: "Blue mug", imageUrl: null, isVendor: true };
+        const store = { warehouseId: "wA", warehouseName: "Store A", quantity: 2, orders };
+        return Promise.resolve(
+          json(200, { orderCount: 1, unitCount: 2, products: [{ ...mug, ...store }] }),
+        );
+      }
+      return base(input, init);
+    });
+    renderPage();
+    const button = await screen.findByRole("button", { name: "All products" });
+    expect(column("Processing")).toContainElement(button);
+    fireEvent.click(button);
+    expect(await screen.findByText("Blue mug")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open order #1042" }));
+    await waitFor(() => expect(screen.queryByText("Blue mug")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/orders/o1"))).toBe(true),
+    );
+  });
+
   it("renders a column per status and puts the order in its own", async () => {
     renderPage();
     await screen.findByText("#1042");
